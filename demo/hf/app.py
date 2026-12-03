@@ -253,6 +253,7 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
         "[GitHub repo](https://github.com/Deep-Learning-101/AI-TudiGong-Guard)"
         " (本 Space 的檔案是同一份程式)。\n\n"
         "延伸閱讀：[Deep Learning 101 的 LLM 護欄知識頁](https://deep-learning-101.github.io/cyber/LLM-Guard.html?utm_source=huggingface&utm_medium=space&utm_campaign=tudigong-demo)"
+        "｜選型研究：[AI 資料護欄工具選型 (twman.org)](https://www.twman.org/Cyber/LLM-Guard-Selection.html?utm_source=huggingface&utm_medium=space&utm_campaign=tudigong-demo)"
         "｜作者網站：[twman.org](https://www.twman.org/?utm_source=huggingface&utm_medium=space&utm_campaign=tudigong-demo)")
 
     demo.load(init_session, outputs=[sid, judge_status])
