@@ -16,3 +16,5 @@ license: agpl-3.0
 每個訪客有自己的一份暫存工作區。
 
 原始碼：[GitHub repo](https://github.com/Deep-Learning-101/AI-TudiGong-Guard) (本 Space 的檔案是同一份程式)，授權 AGPL-3.0-or-later。
+
+延伸閱讀：[Deep Learning 101 的 LLM 護欄知識頁](https://deep-learning-101.github.io/cyber/LLM-Guard.html?utm_source=huggingface&utm_medium=space&utm_campaign=tudigong-demo)｜作者網站：[twman.org](https://www.twman.org/?utm_source=huggingface&utm_medium=space&utm_campaign=tudigong-demo)
