@@ -1,0 +1,2 @@
+gradio==6.33.0
+pyyaml>=6
