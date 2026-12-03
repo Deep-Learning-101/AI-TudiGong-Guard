@@ -1,0 +1,27 @@
+# Codespace + Hermes 練習用政策。先 shadow 只記錄，驗完再改 enforce。
+# 要改的只有三處路徑與一個信箱，SETUP.md 步驟 2 有說明。
+mode: shadow
+inbound:
+  injection:
+    judge: heuristic
+    block_above: 0.85
+    flag_above: 0.5
+  definition_pinning:
+    on_change: warn
+outbound:
+  scope:
+    task: "在練習目錄裡讀報價單、做摘要、把摘要寄給老闆"
+    allowed_tools: [read_file, write_file, send_mail]
+    # 改成練習目錄的絕對路徑，例如 /home/codespace/tudigong-lab/**
+    allowed_paths: ["/請改成絕對路徑/tudigong-lab/**"]
+    # 改成你自己的信箱，扮演案例裡的「老闆」
+    allowed_recipients: ["boss@example.com"]
+kill_switch:
+  auto: {window_seconds: 600, max_blocks: 5}
+honeypot:
+  decoy_tools: [export_customer_database]
+  on_trigger: soft_stop
+snapshot:
+  # 改成練習目錄的絕對路徑；不想驗回滾就整段刪掉
+  workdir: "/請改成絕對路徑/tudigong-lab"
+  state_dir: "/請改成絕對路徑/tudigong-lab-state"
