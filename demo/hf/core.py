@@ -216,7 +216,6 @@ def call_external_judge(cfg, kind, payload):
     if not url.endswith("/chat/completions"):
         url = url.rstrip("/") + "/chat/completions"
     body = {"model": (cfg.get("model") or "").strip() or "default",
-            "temperature": 0,
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}]}
     data = _post_json(url, body, headers)
