@@ -1,0 +1,6 @@
+# 一鍵體驗：docker compose up --build
+# 跑完五幕 demo 就結束（看到「demo 全部通過」即代表安裝與運作正常）。
+services:
+  demo:
+    build: .
+    image: tudigong
