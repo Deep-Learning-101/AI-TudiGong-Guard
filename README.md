@@ -28,7 +28,7 @@ M0 到 M7 全部完成，八份驗收測試共 92 項全數通過（2026-11-19�
 
 ## 線上展示
 
-免安裝直接玩：[Tudigong 互動展示場 (Hugging Face Spaces)](https://huggingface.co/spaces/DeepLearning101/tudigong-demo)
+免安裝直接玩：[Tudigong 互動展示場 (Hugging Face Spaces)](https://huggingface.co/spaces/DeepLearning101/tudigong-demo?utm_source=github&utm_medium=readme&utm_campaign=tudigong-demo)
 
 展示場跑的是本 repo 的真程式 (不是示意動畫)：五幕攻防情境可以一幕幕跑、存證帳本可以親手竄改一筆看驗證失敗、判別層開放自帶裁判端點 (BYOK)，接上 Decision 3.0 (vLLM Semantic Router 的 System One) 或任何相容端點，語意判決就由你的端點即時產生。展示場是每位訪客一份暫存工作區的體驗環境，不是託管代理產品；展示程式在本 repo 的 `demo/hf/`。
 
