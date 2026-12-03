@@ -1,4 +1,4 @@
-# Tudigong：AI Agent 的土地公，卡在 AI Agent 與 MCP 工具中間的執行層護欄
+# AI-TudiGong-Guard (AI-Agent 土地公)：在 AI Agent 與 MCP 工具中間的執行層護欄
 
 repo 名 AI-TudiGong-Guard，套件名 ai-tudigong-guard，指令 tudigong。
 
