@@ -32,6 +32,8 @@ M0 到 M7 全部完成，八份驗收測試共 92 項全數通過（2026-11-19�
 
 展示場跑的是本 repo 的真程式 (不是示意動畫)：五幕攻防情境可以一幕幕跑、存證帳本可以親手竄改一筆看驗證失敗、判別層開放自帶裁判端點 (BYOK)，接上 Decision 3.0 (vLLM Semantic Router 的 System One) 或任何相容端點，語意判決就由你的端點即時產生。展示場是每位訪客一份暫存工作區的體驗環境，不是託管代理產品；展示程式在本 repo 的 `demo/hf/`。
 
+相關研究：[Deep Learning 101 的 LLM 護欄知識頁](https://deep-learning-101.github.io/cyber/LLM-Guard.html?utm_source=github&utm_medium=readme&utm_campaign=tudigong-demo)｜[AI 資料護欄工具選型研究 (twman.org)](https://www.twman.org/Cyber/LLM-Guard-Selection.html?utm_source=github&utm_medium=readme&utm_campaign=tudigong-demo)
+
 ## 怎麼跑
 
 最快體驗 (Docker，不用裝 Python)：
