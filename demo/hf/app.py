@@ -350,5 +350,6 @@ if __name__ == "__main__":
             return Response(status_code=status)
         return JSONResponse(obj, status_code=status)
 
-    app = gr.mount_gradio_app(app, demo.queue(), path="/")
+    app = gr.mount_gradio_app(app, demo.queue(), path="/",
+                              ssr_mode=False)
     uvicorn.run(app, host="0.0.0.0", port=7860)
