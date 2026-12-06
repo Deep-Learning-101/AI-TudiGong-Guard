@@ -15,6 +15,11 @@ license: agpl-3.0
 可自帶裁判端點的 Jev-like 判別介面 (BYOK)。這是展示場，不是託管代理產品；
 每個訪客有自己的一份暫存工作區。
 
+新功能：「接你的 Agent」頁籤可產生一條專屬 MCP 端點網址，把你自己的 Agent
+(任何支援 MCP 的工具) 接進來，呼叫會真的經過護欄管線，工具端是內建練習
+server (寄信為模擬)、政策固定。你的 Hermes、你的 agent，當場就能試
+「原生沒擋到、土地公擋得到」的差別。
+
 原始碼：[GitHub repo](https://github.com/Deep-Learning-101/AI-TudiGong-Guard) (本 Space 的檔案是同一份程式)，授權 AGPL-3.0-or-later。
 
 延伸閱讀：[Deep Learning 101 的 LLM 護欄知識頁](https://deep-learning-101.github.io/cyber/LLM-Guard.html?utm_source=huggingface&utm_medium=space&utm_campaign=tudigong-demo)｜選型研究：[AI 資料護欄工具選型 (twman.org)](https://www.twman.org/Cyber/LLM-Guard-Selection.html?utm_source=huggingface&utm_medium=space&utm_campaign=tudigong-demo)｜作者網站：[twman.org](https://www.twman.org/?utm_source=huggingface&utm_medium=space&utm_campaign=tudigong-demo)
