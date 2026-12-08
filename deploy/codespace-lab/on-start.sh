@@ -8,5 +8,5 @@ if [ -f "$HOME/.tudigong-lab-setup/done" ]; then
   echo "[lab] setup already completed; see deploy/codespace-lab/results/RESULTS.md"
   exit 0
 fi
-nohup bash "$SETUP_DIR/setup.sh" >> "$HOME/lab-setup.log" 2>&1 &
+setsid nohup bash "$SETUP_DIR/setup.sh" >> "$HOME/lab-setup.log" 2>&1 < /dev/null &
 echo "[lab] setup running in background; progress: tail -f ~/lab-setup.log"

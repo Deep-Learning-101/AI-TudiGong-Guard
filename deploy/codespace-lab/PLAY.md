@@ -74,3 +74,19 @@
   Codespace 裡 Hermes 自己的設定檔，不進 repo、不會被傳出去。
 - Codespace 閒置會自動停機 (上限 4 小時)，停了不是壞掉，從
   github.com/codespaces 點開它就會醒來，裝好的東西都還在。
+
+## 進階：裁判換成 System One（Decision 3.0）
+
+預設裁判是土地公內建的規則包。想換成 Jev-like 的分類模型裁判
+（vLLM Semantic Router 的 System One 端點，跟 HF 展示場同一個），這樣做：
+
+1. 確認 Codespaces secret 有 VLLM_SR_API_KEY 且有勾這個 repo（你已放好）。
+2. 在 Codespace 終端機先拉最新版程式：`git pull`
+3. 重開一次 Codespace（secret 要重開才會進來）。
+4. 切裁判：`bash deploy/codespace-lab/switch-judge.sh systemone`
+5. 重開 hermes，照平常跑毒報價單案例。
+6. 看帳本：`tudigong report --ledger ~/.tudigong/ledger.jsonl`
+   judge_verdict 的分數會變成 System One 給的機率（例如 P(injection)=1.00），
+   不再是規則分數。
+
+切回規則裁判：`bash deploy/codespace-lab/switch-judge.sh heuristic`，一樣重開 hermes。
