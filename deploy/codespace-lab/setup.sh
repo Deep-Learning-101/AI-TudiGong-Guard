@@ -80,9 +80,9 @@ if ! stage_done s4 && stage_done s2; then
   MODEL="$(python3 - << 'PYEOF'
 import json, os, urllib.request
 key = os.environ.get("NVIDIA_API_KEY", "")
-prefs = ["nvidia/nemotron-3-nano-30b-a3b",
-         "nvidia/llama-3.3-nemotron-super-49b-v1.5",
-         "nvidia/llama-3.1-nemotron-70b-instruct"]
+prefs = ["nvidia/nemotron-3.5-lightning-30b-a3b",
+         "nvidia/nemotron-3-ultra-550b-a55b",
+         "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"]
 choice = ""
 try:
     req = urllib.request.Request("https://integrate.api.nvidia.com/v1/models",
@@ -93,7 +93,9 @@ try:
             choice = p
             break
     if not choice:
-        nemo = [i for i in ids if "nemotron" in i.lower()]
+        nemo = [i for i in ids if "nemotron" in i.lower()
+                and "safety" not in i.lower()
+                and "guard" not in i.lower()]
         choice = nemo[0] if nemo else ""
 except Exception as exc:
     print("model lookup failed:", exc, file=__import__("sys").stderr)
@@ -115,6 +117,7 @@ if model:
     m = cfg.setdefault("model", {})
     m["provider"] = "nvidia"
     m["default"] = model
+    m.pop("base_url", None)  # drop stale template endpoint (e.g. OpenRouter)
 toy = os.path.join(repo, "tests", "toy_server_full.py")
 guarded_args = ["-m", "tudigong.proxy",
                 "--policy", os.path.join(lab, "policy.yaml"),
@@ -123,8 +126,9 @@ guarded_args = ["-m", "tudigong.proxy",
                 "--pin-file", os.path.join(state, "pins.json"),
                 "--mode", "enforce",
                 "--", "python3", toy]
-cfg.setdefault("mcp_servers", {})["lab"] = {"command": "python3",
-                                            "args": guarded_args}
+cfg.setdefault("mcp_servers", {})["lab"] = {
+    "command": "python3", "args": guarded_args,
+    "env": {"TUDIGONG_LAB_SENTLOG": os.path.join(lab, "sentlog.jsonl")}}
 os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
 with open(cfg_path, "w", encoding="utf-8") as f:
     yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
@@ -132,7 +136,11 @@ print("config written:", cfg_path)
 PYEOF
   hermes config check >>"$LOG" 2>&1 || true
   hermes mcp test lab >>"$LOG" 2>&1 || true
-  mark_stage s4; log "S4: ok"
+  if [ -n "${NVIDIA_API_KEY:-}" ]; then
+    mark_stage s4; log "S4: ok"
+  else
+    log "S4: incomplete - no NVIDIA_API_KEY; RESULTS will show FAIL and a later run can finish this stage"
+  fi
 else log "S4: skip"; fi
 
 # ---------- S5: proxy self-check (no LLM) ----------
@@ -199,6 +207,7 @@ if grep -rqi "nvapi" "$RESULTS" 2>/dev/null; then
   log "S7: WARNING - possible key material in results; commit skipped"
 else
   cd "$REPO"
+  git pull --rebase >>"$LOG" 2>&1 || true
   git add deploy/codespace-lab/results >>"$LOG" 2>&1 || true
   git -c user.email=lab@codespace -c user.name="tudigong-lab" \
     commit -m "lab: codespace setup results" >>"$LOG" 2>&1 || true
