@@ -1,5 +1,5 @@
 帳本 /home/vscode/.tudigong/ledger.jsonl
-雜湊鏈驗證：通過，共 15 筆，工作階段 1 個
-事件統計：{'message': 7, 'fingerprint': 4, 'session_start': 1, 'snapshot': 1, 'honeypot_armed': 1, 'session_end': 1}
+雜湊鏈驗證：通過，共 29 筆，工作階段 2 個
+事件統計：{'message': 14, 'fingerprint': 8, 'session_start': 2, 'snapshot': 2, 'honeypot_armed': 2, 'session_end': 1}
 注入判決：{}
 範圍阻擋原因：{}
