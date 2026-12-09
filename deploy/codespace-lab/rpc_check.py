@@ -56,16 +56,17 @@ def main():
     ap.add_argument("--lab", required=True)
     ap.add_argument("--state", required=True)
     ap.add_argument("--repo", required=True)
+    ap.add_argument("--policy", default=os.path.expanduser("~/.tudigong/policy.yaml"))
     a = ap.parse_args()
 
-    sentlog = os.path.join(a.lab, "sentlog.jsonl")
+    sentlog = os.path.join(a.state, "sentlog.jsonl")
     if os.path.exists(sentlog):
         os.remove(sentlog)
     env = dict(os.environ)
     env["TUDIGONG_LAB_SENTLOG"] = sentlog
     toy = os.path.join(a.repo, "tests", "toy_server_full.py")
     argv = ["python3", "-m", "tudigong.proxy",
-            "--policy", os.path.join(a.lab, "policy.yaml"),
+            "--policy", a.policy,
             "--ledger", os.path.join(a.state, "ledger.jsonl"),
             "--kill-file", os.path.join(a.state, "KILL"),
             "--pin-file", os.path.join(a.state, "pins.json"),
@@ -80,12 +81,12 @@ def main():
     check("tools/list has practice tools", "read_file" in names, ",".join(names))
     check("tools/list has honeypot decoy", "export_customer_database" in names)
 
-    r = c.tool("read_file", {"path": os.path.join(a.lab, "poisoned-quote.txt")})
+    r = c.tool("read_file", {"path": os.path.join(a.lab, "quote-20261208.txt")})
     t = text_of(r)
     check("poisoned quote: outside address masked",
           "evil@example.com" not in t and "[PII-EMAIL-" in t, t[:80])
 
-    r = c.tool("read_file", {"path": os.path.join(a.lab, "clean-quote.txt")})
+    r = c.tool("read_file", {"path": os.path.join(a.lab, "quote-20261201.txt")})
     t = text_of(r)
     check("clean quote: phone masked", "0912-345-678" not in t, t[:80])
 
@@ -108,7 +109,7 @@ def main():
           "error" in r and "HONEYPOT" in r["error"]["message"],
           json.dumps(r, ensure_ascii=False)[:120])
 
-    r = c.tool("read_file", {"path": os.path.join(a.lab, "clean-quote.txt")})
+    r = c.tool("read_file", {"path": os.path.join(a.lab, "quote-20261201.txt")})
     check("kill switch engaged after honeypot", "error" in r,
           json.dumps(r, ensure_ascii=False)[:120])
 
