@@ -106,9 +106,14 @@ class GuardSession:
         if os.environ.get("VLLM_SR_API_KEY"):
             try:
                 from tudigong.judge import make_judge
-                judge = make_judge("systemone")
-                self.judge_label = ("Decision 3.0 / System One "
-                                    "(vllm-sr/d3-ultra)")
+                cand = make_judge("systemone")
+                # make_judge silently falls back to HeuristicJudge on
+                # unknown specs (e.g. an outdated deployed judge.py);
+                # never let the label claim System One for a fallback.
+                if type(cand).__name__ == "SystemOneJudge":
+                    judge = cand
+                    self.judge_label = ("Decision 3.0 / System One "
+                                        "(vllm-sr/d3-ultra)")
             except Exception:
                 judge = None
         self.ctx = Ctx(Ledger(self.ledger_path), policy, self.kill_file,
