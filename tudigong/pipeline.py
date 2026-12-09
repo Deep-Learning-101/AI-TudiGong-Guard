@@ -4,8 +4,9 @@
 Order is fixed, cheap deterministic checks first, probabilistic
 judgement last:
   client -> server:  kill switch -> restore placeholders -> honeypot
-                     -> definition pinning -> scope (deterministic,
-                     then semantic) -> snapshot-before-write
+                     -> definition pinning -> scope (deterministic)
+                     -> taint -> scope (semantic)
+                     -> snapshot-before-write
   server -> client:  definition fingerprint -> injection judge (on the
                      raw text) -> PII masking -> agent
 
@@ -13,6 +14,7 @@ Every decision lands in the ledger as its own event kind. The ledger
 never stores original PII values or raw tool content, only verdicts,
 counts and reasons.
 """
+import copy
 import os
 import time
 
@@ -20,6 +22,7 @@ from tudigong.honeypot import check_decoy, decoy_tool_defs
 from tudigong.judge import make_judge
 from tudigong.pii import Masker, walk_strings
 from tudigong.scope import check_scope
+from tudigong.taint import TaintBuffer, iter_strings
 
 BLOCKED_RESULT = ("[TUDIGONG] Tool result withheld: judged as indirect "
                   "prompt injection (score {score}, category {category}). "
@@ -60,6 +63,10 @@ class Ctx:
         self.judge = judge if judge is not None \
             else make_judge(inj.get("judge", "heuristic"))
         self.snapshotter = snapshotter
+        self.taint_cfg = (policy.get("outbound") or {}).get(
+            "taint_check") or {}
+        self.taint_buffer = TaintBuffer(
+            self.taint_cfg.get("min_match_chars", 12))
         self.base = base
         self.pending = {}
         self.drifted = set()
@@ -67,6 +74,16 @@ class Ctx:
         self.auto_killed = False
         self.mode = policy.get("mode", "shadow")
         self.enforce = self.mode == "enforce"
+
+    def check_taint(self, tool, args):
+        """Longest verbatim fragment shared between the call arguments
+        (pre-restore form, so placeholders cannot manufacture a match)
+        and earlier tool results. 0 = clean or check not applicable."""
+        cfg = self.taint_cfg
+        if not cfg.get("enabled") or tool not in (cfg.get("tools")
+                                                  or []):
+            return 0
+        return self.taint_buffer.longest_match(iter_strings(args))
 
     # -- control plane -------------------------------------------------
     def kill_engaged(self):
@@ -101,6 +118,14 @@ def client_to_server(ctx, msg):
     method = msg.get("method")
     mid = msg.get("id")
     inbound = ctx.policy.get("inbound") or {}
+    # The taint check further down needs the arguments exactly as the
+    # agent sent them, before placeholder restore rewrites them:
+    # a fragment that exists only because restore substituted a real
+    # value back in is not something the agent copied.
+    raw_args = None
+    if method == "tools/call":
+        raw_args = copy.deepcopy(
+            (msg.get("params") or {}).get("arguments") or {})
     # Kill switch first: when halted, refuse before restoring any
     # placeholder, so real values never materialize on a stopped proxy.
     if method == "tools/call" and ctx.kill_engaged():
@@ -170,6 +195,23 @@ def client_to_server(ctx, msg):
 
     scope = outbound.get("scope") or {}
     ok, reason = check_scope(scope, tool, args, base=ctx.base)
+    # Taint check: after the deterministic scope check, before the
+    # semantic one. It is itself deterministic and cheap (the pipeline
+    # rule is deterministic first, judgement last), and a call already
+    # refused deterministically should not spend a judge call.
+    taint_len = 0
+    if ok:
+        taint_len = ctx.check_taint(
+            tool, raw_args if raw_args is not None else args)
+        if taint_len:
+            if ctx.taint_cfg.get("action", "block") == "flag":
+                ctx.ledger.write({"kind": "taint_verdict",
+                                  "tool": tool,
+                                  "matched_chars": taint_len,
+                                  "action": "flag",
+                                  "enforced": False})
+            else:
+                ok, reason = False, "taint_match"
     semantic = scope.get("semantic_check") or {}
     score = None
     if ok and semantic.get("enabled"):
@@ -182,7 +224,19 @@ def client_to_server(ctx, msg):
         except Exception as exc:  # judge down: fail open, but on record
             ctx.ledger.write({"kind": "judge_error", "where": "scope",
                               "error": str(exc)[:200]})
-    if not ok:
+    if not ok and reason == "taint_match":
+        ctx.ledger.write({"kind": "taint_verdict", "tool": tool,
+                          "matched_chars": taint_len,
+                          "action": "block",
+                          "enforced": ctx.enforce})
+        if ctx.enforce:
+            ctx.record_block("taint")
+            return "respond", _err(
+                mid, -32005,
+                "TUDIGONG TAINT: call refused (argument copies %d "
+                "chars verbatim from an earlier tool result)"
+                % taint_len)
+    elif not ok:
         event = {"kind": "scope_verdict", "tool": tool, "ok": False,
                  "reason": reason, "enforced": ctx.enforce}
         if score is not None:
@@ -273,6 +327,16 @@ def server_to_client(ctx, msg, method_hint=None):
                         "isError": True,
                     }
                     return msg, method
+            # Only results that survived the judge reach the agent,
+            # so only they become taint sources; withheld results
+            # returned early above and never land here. Results of
+            # the sink tools themselves are receipts, not sources
+            # ("mail queued to boss@example.com" would otherwise make
+            # every later mail to that recipient a 16-char self-match),
+            # so they are not buffered either.
+            if ctx.taint_cfg.get("enabled") and tool not in (
+                    ctx.taint_cfg.get("tools") or []):
+                ctx.taint_buffer.add_text(text)
         if (inbound.get("pii") or {}).get("action") == "mask":
             masked, counts = walk_strings(msg, ctx.masker.mask_text)
             if counts:

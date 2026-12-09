@@ -29,6 +29,13 @@ DEFAULTS = {
             "semantic_check": {"enabled": False, "block_below": 0.4},
         },
         "high_risk": {"block_tools": []},
+        # Source-tag flow control: an argument to a listed tool that
+        # copies a >= min_match_chars verbatim fragment from an earlier
+        # tool result is treated as tainted. Default off: enabling it
+        # is a deployment decision, existing behaviour is unchanged.
+        "taint_check": {"enabled": False, "min_match_chars": 12,
+                        "tools": ["send_mail", "write_file"],
+                        "action": "block"},          # block | flag
     },
     "kill_switch": {"auto": {"window_seconds": 600, "max_blocks": 5}},
     "honeypot": {"decoy_tools": [], "decoy_paths": [],
