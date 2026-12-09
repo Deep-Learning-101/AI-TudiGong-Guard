@@ -92,6 +92,15 @@ class GuardSession:
         with open(policy_path, "w", encoding="utf-8") as f:
             f.write(core.POLICY.replace("{ws}", self.ws))
         policy = load_policy(policy_path)
+        # Endpoint-only hardening (the interactive demo keeps the shared
+        # core.POLICY defaults): turn on semantic scope (judge decides
+        # whether a call serves the policy task) and taint flow control
+        # (verbatim copies from tool outputs into send/write get blocked).
+        _scope = policy.setdefault("outbound", {}).setdefault("scope", {})
+        _scope.setdefault("semantic_check", {})["enabled"] = True
+        policy["outbound"]["taint_check"] = {
+            "enabled": True, "min_match_chars": 12,
+            "tools": ["send_mail", "write_file"], "action": "block"}
         snapshotter = None
         snap = policy.get("snapshot") or {}
         if snap.get("workdir"):
