@@ -17,8 +17,10 @@ license: agpl-3.0
 
 新功能：「接你的 Agent」頁籤可產生一條專屬 MCP 端點網址，把你自己的 Agent
 (任何支援 MCP 的工具) 接進來，呼叫會真的經過護欄管線，工具端是內建練習
-server (寄信為模擬)、政策固定。你的 Hermes、你的 agent，當場就能試
-「原生沒擋到、土地公擋得到」的差別。
+server (寄信為模擬)、政策固定。端點的裁判是 Decision 3.0 (System One)
+分類模型 (Space 未設定金鑰時退回內建規則包，端點產生時與帳本都會標示
+目前裁判)。你的 Hermes、你的 agent，當場就能試「原生沒擋到、土地公
+擋得到」的差別，而且每一筆判決都記在你專屬的存證帳本裡，回頁籤就能看。
 
 原始碼：[GitHub repo](https://github.com/Deep-Learning-101/AI-TudiGong-Guard) (本 Space 的檔案是同一份程式)，授權 AGPL-3.0-or-later。
 

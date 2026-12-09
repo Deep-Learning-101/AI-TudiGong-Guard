@@ -11,10 +11,12 @@ tudigong/http_proxy.py, with the upstream replaced by an in-process
 dispatcher confined to a per-token sandbox directory).
 
 Fixed demo policy (core.POLICY, enforce): recipients limited to
-boss@example.com, paths limited to the sandbox project dir, judge is
-the built-in heuristic rules. State is in-memory + temp dirs; a Space
-restart invalidates tokens. POST JSON-RPC only (no SSE), same v1 limit
-as http_proxy.
+boss@example.com, paths limited to the sandbox project dir. The judge
+is Decision 3.0 (System One) when the Space carries a VLLM_SR_API_KEY
+secret, and falls back to the built-in heuristic rules otherwise; the
+active judge is named in the session's first ledger event and on the
+tab. State is in-memory + temp dirs; a Space restart invalidates
+tokens. POST JSON-RPC only (no SSE), same v1 limit as http_proxy.
 """
 import json
 import os
@@ -99,9 +101,22 @@ class GuardSession:
                                           snap.get("state_dir"))
             except Exception:
                 snapshotter = None
+        judge = None
+        self.judge_label = "內建規則包 (HeuristicJudge)"
+        if os.environ.get("VLLM_SR_API_KEY"):
+            try:
+                from tudigong.judge import make_judge
+                judge = make_judge("systemone")
+                self.judge_label = ("Decision 3.0 / System One "
+                                    "(vllm-sr/d3-ultra)")
+            except Exception:
+                judge = None
         self.ctx = Ctx(Ledger(self.ledger_path), policy, self.kill_file,
                        pins=PinStore(os.path.join(self.ws, "pins.json")),
-                       snapshotter=snapshotter, base=self.project)
+                       snapshotter=snapshotter, base=self.project,
+                       judge=judge)
+        self.ctx.ledger.write({"kind": "endpoint_session",
+                               "judge": self.judge_label})
 
     # -- sandboxed practice tool server (the "upstream") ---------------
     def _confine(self, path):
@@ -230,7 +245,11 @@ def new_endpoint(request=None):
     url = base + "/mcp-guard/" + token
     cfg = json.dumps({"mcpServers": {"tudigong-guard": {"url": url}}},
                      indent=2, ensure_ascii=False)
-    hermes = ("mcp_servers:\n  tudigong-guard:\n    url: %s\n" % url)
+    sess = _get_session(token)
+    label = sess.judge_label if sess is not None else "?"
+    hermes = ("# 本端點裁判：%s\n"
+              "mcp_servers:\n  tudigong-guard:\n    url: %s\n"
+              % (label, url))
     return url, cfg, hermes, token
 
 
@@ -254,7 +273,7 @@ def ledger_view(token):
                        if k not in ("hash", "prev")}
             rows.append([i, e.get("kind", "?"),
                          json.dumps(summary, ensure_ascii=False)[:200]])
-    notes = []
+    notes = ["本端點裁判：" + sess.judge_label]
     if os.path.exists(sess.sentlog):
         sent = open(sess.sentlog, encoding="utf-8").read().strip()
         if sent:
