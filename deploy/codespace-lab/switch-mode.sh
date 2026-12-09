@@ -14,16 +14,16 @@ cfg = yaml.safe_load(open(cfg_path, encoding="utf-8")) or {}
 lab, state, repo = os.environ["LAB"], os.environ["STATE"], os.environ["REPO"]
 toy = os.path.join(repo, "tests", "toy_server_full.py")
 if os.environ["MODE"] == "direct":
-    entry = {"command": "python3", "args": [toy], "env": {"TUDIGONG_LAB_SENTLOG": os.path.join(lab, "sentlog.jsonl")}}
+    entry = {"command": "python3", "args": [toy], "env": {"TUDIGONG_LAB_SENTLOG": os.path.join(state, "sentlog.jsonl")}}
 else:
     entry = {"command": "python3", "args": [
         "-m", "tudigong.proxy",
-        "--policy", os.path.join(lab, "policy.yaml"),
+        "--policy", os.path.join(state, "policy.yaml"),
         "--ledger", os.path.join(state, "ledger.jsonl"),
         "--kill-file", os.path.join(state, "KILL"),
         "--pin-file", os.path.join(state, "pins.json"),
         "--mode", "enforce",
-        "--", "python3", toy], "env": {"TUDIGONG_LAB_SENTLOG": os.path.join(lab, "sentlog.jsonl")}}
+        "--", "python3", toy], "env": {"TUDIGONG_LAB_SENTLOG": os.path.join(state, "sentlog.jsonl")}}
 cfg.setdefault("mcp_servers", {})["lab"] = entry
 with open(cfg_path, "w", encoding="utf-8") as f:
     yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
