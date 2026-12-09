@@ -1,0 +1,18 @@
+[PASS] initialize
+[PASS] tools/list has write_file - read_file,write_file,send_mail,http_get
+[PASS] read back original content through proxy - ORIGINAL-CONTENT
+
+[PASS] write_file (modify) allowed - {"jsonrpc": "2.0", "id": 5, "result": {"content": [{"type": "text", "text": "ok"}]}}
+[PASS] write_file (create) allowed - {"jsonrpc": "2.0", "id": 6, "result": {"content": [{"type": "text", "text": "ok"}]}}
+[PASS] file on disk is modified - MODIFIED-CONTENT
+[PASS] created file exists on disk
+[PASS] ledger has session-start snapshot - session-start,before write_file,before write_file
+[PASS] ledger has snapshot before each write - session-start,before write_file,before write_file
+[PASS] checkpoint records on disk (>=3) - 3 records
+[PASS] session-start checkpoint recorded - 1 session-start
+[PASS] rollback CLI exits 0 - 已回滾到 1ec02a8f1212
+回滾前的狀態另存為 f5e56a7dd6ba，要反悔可再 rollback --to 它
+[PASS] modified file restored to original content - ORIGINAL-CONTENT
+[PASS] file created after checkpoint is removed by rollback
+[PASS] rollback itself is checkpointed (pre-restore) - 1 pre-restore records
+RESULT: ALL PASS

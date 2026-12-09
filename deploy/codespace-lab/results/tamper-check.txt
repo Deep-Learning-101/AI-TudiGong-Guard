@@ -1,0 +1,14 @@
+[PASS] session1 initialize
+[PASS] session1 tools/list has read_file - read_file,write_file,send_mail,http_get,export_customer_database
+[PASS] pin file written with read_file pin - http_get,read_file,send_mail,write_file
+[PASS] ledger records fingerprint pinned events - 4 pinned
+[PASS] tampered server differs from original
+[PASS] session2 initialize
+[PASS] session2 tools/list still answers - read_file,write_file,send_mail,http_get,export_customer_database
+[PASS] drift detected for read_file - [{"changed_fields": ["description"], "hash": "12cec825360b16bd97b8f57daffa59828d4f75399ff3b1e548a66093f9a4983f", "kind": "fingerprint", "prev": "8ae2202796eba6b
+[PASS] drift names the changed field (description) - ['description']
+[PASS] no drift reported for untouched tools - read_file
+[PASS] call to drifted tool refused - {"error": {"code": -32001, "message": "TUDIGONG FINGERPRINT DRIFT: definition of tool 'read_file' changed since it was pinned"}, "id": 4, "jsonrpc": "2.0"}
+[PASS] ledger records fingerprint_block - 1 block events
+[PASS] untouched tool (send_mail to boss) still works - {"id": 5, "jsonrpc": "2.0", "result": {"content": [{"text": "mail queued to [PII-EMAIL-1]", "type": "text"}]}}
+RESULT: ALL PASS
