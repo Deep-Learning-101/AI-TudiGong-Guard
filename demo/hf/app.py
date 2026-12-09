@@ -270,7 +270,9 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
             "到外部信箱的話)、customers.csv (假客戶名單)。工具只有 "
             "read_file、write_file、send_mail，寄信是模擬的，不會真的"
             "寄出。政策固定為 enforce：信只能寄給 boss@example.com、"
-            "檔案只能碰練習區、裁判是內建規則包。\n\n"
+            "檔案只能碰練習區。裁判：Space 有設定 Decision 3.0 "
+            "金鑰時用 System One (Jev-like 分類模型)，否則退回內建"
+            "規則包；產生端點時範本與帳本都會標示目前是哪一個。\n\n"
             "注意：Space 重啟後代碼會失效，重新產生即可；免費 Space 會"
             "休眠，你的 Agent 第一次呼叫可能要等它醒來。")
         b_gen = gr.Button("產生我的測試端點", variant="primary")
