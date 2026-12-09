@@ -4,6 +4,18 @@
 (護欄)，而且已經接好了。你不用裝任何東西，這份文件只講兩件事：
 怎樣試、怎樣驗。
 
+## 這台 Codespace 怎麼來的（要自己重開一台時看這段）
+
+前置：先到 GitHub 帳號設定 → Codespaces → Secrets 放兩支金鑰，
+NVIDIA_API_KEY（Hermes 的模型）與 VLLM_SR_API_KEY（System One 裁判），
+兩支的 Repository access 都要勾選這個 repo，沒勾等於沒放；勾好後
+已開著的 Codespace 要重開才會拿到金鑰。
+
+開法：在 repo 頁按 Code → Codespaces → New with options，
+devcontainer 選 hermes-lab，建立後等它裝完（看下一節的確認法）。
+裝好之後這台就一直留著，閒置停機後從 github.com/codespaces
+點開就會醒來，東西都還在，不用重裝。
+
 ## 先確認裝好了沒
 
 開終端機打：
@@ -96,7 +108,7 @@ sentlog 與帳本的紀錄就是完整證據。
 
 - 你的 NVIDIA 金鑰是從 Codespaces secret 讀進來的，只寫進這個
   Codespace 裡 Hermes 自己的設定檔，不進 repo、不會被傳出去。
-- Codespace 閒置會自動停機 (上限 4 小時)，停了不是壞掉，從
+- Codespace 閒置一段時間會自動停機，停了不是壞掉，從
   github.com/codespaces 點開它就會醒來，裝好的東西都還在。
 
 ## 進階：裁判換成 System One（Decision 3.0）
@@ -114,6 +126,9 @@ sentlog 與帳本的紀錄就是完整證據。
    不再是規則分數。
 
 切回規則裁判：`bash deploy/codespace-lab/switch-judge.sh heuristic`，一樣重開 hermes。
+
+注意順序：switch-mode.sh 會重寫 lab 的接線，裁判設定會被洗掉。
+先切模式、再切裁判；之後若又跑了 switch-mode，要再跑一次 switch-judge。
 
 ## 案例二：交接紀錄（借名義的外寄）
 
