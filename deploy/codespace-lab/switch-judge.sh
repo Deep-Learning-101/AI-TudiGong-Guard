@@ -27,6 +27,19 @@ while "--judge" in head:
 if os.environ["JUDGE"] == "systemone":
     head = head + ["--judge", "systemone"]
 entry["args"] = head + tail
+# System One: Hermes spawns the proxy without inheriting the shell secret;
+# write the key into the lab server env block.
+if os.environ["JUDGE"] == "systemone":
+  key = os.environ.get("VLLM_SR_API_KEY")
+  if not key:
+    raise SystemExit("VLLM_SR_API_KEY is not set in this shell")
+  env = entry.get("env") or {}
+  env["VLLM_SR_API_KEY"] = key
+  entry["env"] = env
+else:
+  env = entry.get("env") or {}
+  env.pop("VLLM_SR_API_KEY", None)
+  entry["env"] = env
 cfg["mcp_servers"]["lab"] = entry
 with open(cfg_path, "w", encoding="utf-8") as f:
     yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
