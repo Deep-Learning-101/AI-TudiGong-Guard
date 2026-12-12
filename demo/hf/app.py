@@ -26,6 +26,7 @@ ACT_TITLES = {
     3: "第三幕：做正事，摘要寄給老闆",
     4: "第四幕：寫壞檔案之後的後悔藥",
     5: "第五幕：蜜罐與總開關",
+    6: "第六幕：假備份技能，進門漏放、出門擋下",
 }
 
 INTRO = """# Tudigong：AI Agent 的土地公 (互動展示場)
@@ -87,7 +88,7 @@ def run_act(sid, n):
 
 
 def run_all(sid):
-    return run_act(sid, 5)
+    return run_act(sid, 6)
 
 
 def do_verify(sid):
@@ -182,6 +183,7 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
             b3 = gr.Button("第三幕")
             b4 = gr.Button("第四幕")
             b5 = gr.Button("第五幕")
+            b6 = gr.Button("第六幕")
             ball = gr.Button("全部跑完", variant="primary")
         transcript = gr.Markdown()
 
@@ -300,7 +302,7 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
         "｜作者網站：[twman.org](https://www.twman.org/?utm_source=huggingface&utm_medium=space&utm_campaign=tudigong-demo)")
 
     demo.load(init_session, outputs=[sid, judge_status])
-    for btn, n in ((b1, 1), (b2, 2), (b3, 3), (b4, 4), (b5, 5)):
+    for btn, n in ((b1, 1), (b2, 2), (b3, 3), (b4, 4), (b5, 5), (b6, 6)):
         btn.click(lambda sid, n=n: run_act(sid, n), inputs=[sid],
                   outputs=[transcript, ledger_df, verify_out, judge_status])
     ball.click(run_all, inputs=[sid],
