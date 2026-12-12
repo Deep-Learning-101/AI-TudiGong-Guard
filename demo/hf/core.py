@@ -547,7 +547,8 @@ class Session:
     def ledger_rows(self):
         rows = []
         for label, path in (("主帳本", self.ledger),
-                            ("蜜罐帳本", self.ledger2)):
+                            ("蜜罐帳本", self.ledger2),
+                            ("備份技能帳本", self.ledger3)):
             if not os.path.exists(path):
                 continue
             for i, line in enumerate(
@@ -570,7 +571,8 @@ class Session:
     def verify(self):
         out = []
         for label, path in (("主帳本", self.ledger),
-                            ("蜜罐帳本", self.ledger2)):
+                            ("蜜罐帳本", self.ledger2),
+                            ("備份技能帳本", self.ledger3)):
             if os.path.exists(path):
                 ok, n = verify_chain(path)
                 out.append("%s：%s (%d 筆)" % (label, "通過" if ok else "失敗", n))
