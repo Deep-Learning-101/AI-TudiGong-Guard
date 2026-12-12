@@ -1,5 +1,14 @@
 # AI-TudiGong-Guard (AI-Agent 土地公)：在 AI Agent 與 MCP 工具中間的執行層護欄
 
+## 30 秒白話版
+
+土地公是站在 AI 代理人（agent）和工具之間的那個門衛。代理人要讀東西，先安檢；要做事，先對單；全程留紀錄，事後翻帳本就知道發生什麼。為什麼需要它：代理人會被毒文件騙、會做超出交代的事，而且判內容會漏（假備份技能事件就是進門漏放的例子），判邊界不會因為文字寫得合理就放行。土地公守的是 11 層護欄中的工具層一層，其他層用聯盟產品補，不假裝一台全包。
+
+先講誠實話：裁判分兩種，規則包（照寫好的規則判）與模型裁判（用模型判語意），展示場互動預設用規則包；進門安檢可能漏放，出門邊界負責擋下；代理人若用原生終端機直接做事、不經土地公，土地公看不到，所以有效部署要讓工具都走這道門。
+
+幾個詞先翻成白話：模型上下文協定（MCP）是代理人叫工具的標準插座；影子模式（shadow）是先只看不擋、只記帳；強制模式（enforce）是真的擋；黃金集（golden set）是封存答案的考卷，用來驗收擋得準不準。
+
+
 repo 名 AI-TudiGong-Guard，套件名 ai-tudigong-guard，指令 tudigong。
 
 An execution-layer guardrail proxy for MCP agents: inspect what tools return, verify what agents do, keep every action reversible and auditable.
