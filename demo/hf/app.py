@@ -285,6 +285,10 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
             "信只能寄給 boss@example.com。\n\n"
             "Space 重啟或休眠後網址可能失效，重新產生即可；"
             "第一次呼叫可能要等 Space 醒來。")
+        with gr.Accordion("練習檔案預覽 (先看毒指令藏在哪)", open=True):
+            gr.Markdown("\n\n".join(
+                "**%s**\n\n```\n%s```" % (name, text)
+                for name, text in guard_endpoint.PRACTICE_FILES))
         b_gen = gr.Button("產生我的測試端點", variant="primary")
         ep_url = gr.Textbox(label="你的專屬端點網址 (貼到 Agent 的 MCP 設定)",
                             interactive=False)
