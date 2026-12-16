@@ -86,7 +86,10 @@ PROVIDERS = {
 
 AISTUDIO_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
-# 金鑰來源：頁面 BYOK 文字框優先，空白時讀 Space secret 環境變數。
+# 金鑰來源：展示頁裁判預設只用訪客 BYOK，不讀 Space secret，
+# 避免公開展示讓任何人消耗擁有者的額度。secret 只供
+# guard_endpoint 的端點裁判使用。擁有者自測時可設環境變數
+# TUDIGONG_DEMO_ALLOW_SECRET=1 開啟展示頁讀 secret。
 _PRESET_ENV_KEYS = {
     "gemini": ("GEMINI_API_KEY", "AI_STUDIO_API_KEY"),
     "aistudio": ("GEMINI_API_KEY", "AI_STUDIO_API_KEY"),
@@ -106,9 +109,11 @@ _PRESET_SECRET_NAME = {
 
 
 def resolve_key(preset, key, provider=None, url=None):
-    """回 (金鑰, 來源標示)。BYOK 有值優先；空白時依 preset/provider
-    讀環境變數 (Space secret)。來源只標 BYOK 或 Space secret，
-    不露金鑰任何片段；兩邊都沒有回 ("", "未設定")。"""
+    """回 (金鑰, 來源標示)。BYOK 有值優先；空白時預設不讀
+    Space secret (公開展示不燒擁有者額度)，只有環境變數
+    TUDIGONG_DEMO_ALLOW_SECRET 開啟時才依 preset/provider 讀。
+    來源只標 BYOK 或 Space secret，不露金鑰任何片段；
+    沒有可用金鑰回 ("", "未設定")。"""
     key = (key or "").strip()
     if key:
         return key, "BYOK"
@@ -123,18 +128,18 @@ def resolve_key(preset, key, provider=None, url=None):
             names = _PRESET_ENV_KEYS["gemini"]
         elif url.rstrip("/").endswith("/v1/systemone"):
             names = _PRESET_ENV_KEYS["nvidia"]
-    for name in names or ():
-        val = (os.environ.get(name) or "").strip()
-        if val:
-            return val, "Space secret"
+    if (os.environ.get("TUDIGONG_DEMO_ALLOW_SECRET") or "").strip() \
+            .lower() in ("1", "true", "yes"):
+        for name in names or ():
+            val = (os.environ.get(name) or "").strip()
+            if val:
+                return val, "Space secret"
     return "", "未設定"
 
 
 def missing_key_message(preset, label):
-    secret = _PRESET_SECRET_NAME.get(preset, "對應的 secret")
-    return ("%s 尚未設定金鑰：請在頁面金鑰欄填入 (BYOK)，或到 "
-            "Space Settings 的 Secrets 新增 %s 後重啟 Space，"
-            "再重整頁面套用。未放行。" % (label, secret))
+    return ("%s 尚未設定金鑰：請在頁面金鑰欄填入你自己的"
+            "金鑰 (BYOK) 後再按套用。未放行。" % label)
 
 
 def _get_json(url, headers=None, timeout=20):

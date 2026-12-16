@@ -377,10 +377,9 @@ python3 eval/run_eval.py --judge nvidia-decision --semantic-scope
 python3 eval/run_eval.py --judge gemini-decision --semantic-scope
 ```
 
-裁判金鑰走環境變數：Decision 3.0 用 VLLM_SR_API_KEY，
-NVIDIA 用 NVIDIA_API_KEY，Gemini 用 GEMINI_API_KEY (或 AI_STUDIO_API_KEY)。
-缺金鑰或裁判回應缺機率欄位時 fail-closed，不預設低分放行；
-部署與接入細節見 DEPLOY.md，
+展示頁裁判用訪客自己的金鑰 (BYOK)；端點裁判的金鑰設定
+見 DEPLOY.md。缺金鑰或裁判回應缺機率欄位時 fail-closed，
+不預設低分放行。部署與接入細節見 DEPLOY.md，
 決策模型對照見 eval/report-decision-models-20261217.md。
 
 ## 誠實邊界

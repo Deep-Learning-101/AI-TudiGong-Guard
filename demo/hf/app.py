@@ -45,10 +45,10 @@ JUDGE_EXPLAIN = """## 判別層三層
 3. 模型裁判 (System One 類決策模型，可三選一)：Decision 3.0 / System One (2026-12-09 量測，注入直攔 20/20、正常誤擋 0/20，語意範圍 16/20，偏嚴)；NVIDIA Nemotron 3.5 Decision 8B (2026-12-17 同語料量測，注入直攔 18/20、正常誤擋 0/20，語意範圍 17/20)；Gemini Decision 2 (2026-12-17 同語料量測，注入直攔 15/20、攔截或標記 16/20、正常誤擋 0/20、語意範圍 16/20，注入判別三顆中最弱)。展示裁判、自由輸入裁判、「接你的 Agent」端點裁判是三處分開的設定，各自標示；端點裁判以產生時範本與帳本第一筆為準。裁判缺機率欄位或格式異常一律 fail-closed，不預設低分放行；管線中裁判出錯會寫入帳本 judge_error，確定性檢查仍照常擋。
 
 預設全部用第 1、2 層跑。要試第 3 層，在下方選端點類型、填網址與金鑰，按套用。
-三顆決策模型選好就自動帶入端點與模型；金鑰欄留空會讀 Space secret (VLLM_SR_API_KEY、NVIDIA_API_KEY、GEMINI_API_KEY)，填了 BYOK 則優先用你填的：Decision 3.0 選 router (app.vllm-sr.ai，vllm-sr/d3-ultra)；NVIDIA 選 nvidia (integrate.api.nvidia.com/v1/systemone，nvidia/nemotron-3.5-decision-8b)；Gemini Decision 2 選 gemini (generativelanguage.googleapis.com/v1beta/decisions，gemini-decision-2，金鑰用 Google AI Studio 的 GEMINI_API_KEY)。自架 System One 改網址即可。openai 預設的 Provider 是 OpenAI，也可選 NVIDIA NIM 或 Google AI Studio，端點網址都會自動帶入；填金鑰後按「列出可用模型」，就能從端點抓回你這把金鑰能用的模型清單來選 (AI Studio 的清單走它的原生端點抓，再對到相容層的模型名)。
+選好決策模型會自動帶入端點與模型，填你自己的金鑰按套用即可 (BYOK)；填金鑰後按「列出可用模型」可抓回你這把金鑰能用的模型清單來選。
 切換裁判會重置展示 (代理要以新裁判重啟)。
 
-金鑰處理 (保守版)：你填的金鑰會經過本 Space 後端並保留在 session 記憶體供後續呼叫，程式不主動寫入帳本；但平台日誌與暫存清除時機不在本程式保證範圍，敏感情境請用拋棄式金鑰或自架端點，不要填長期正式金鑰。"""
+金鑰只用於本次呼叫，不寫入帳本。"""
 
 
 PRESET_DEFAULTS = {
@@ -271,7 +271,7 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
         url_in = gr.Textbox(
             label="端點網址",
             placeholder="native：裁判端點完整網址；openai：API 基底網址或 /chat/completions 完整網址；router：/v1/systemone 完整網址")
-        key_in = gr.Textbox(label="API 金鑰 (BYOK，留空讀 Space secret)", type="password")
+        key_in = gr.Textbox(label="API 金鑰 (BYOK)", type="password")
         model_in = gr.Textbox(
             label="模型名稱 (native/router 用)",
             placeholder="router 會自動帶入；native 視端點要求")
@@ -301,8 +301,7 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
             "read_file、write_file、send_mail，寄信是模擬的，不會真的"
             "寄出。政策固定為 enforce：信只能寄給 boss@example.com、"
             "檔案只能碰練習區。端點裁判與展示裁判分開設定："
-            "Space 依序看 VLLM_SR_API_KEY、NVIDIA_API_KEY、"
-            "GEMINI_API_KEY 有無設定，選第一顆可用決策模型，"
+            "端點裁判由 Space 設定決定，選第一顆可用決策模型，"
             "都沒有就退回內建規則包；產生端點時範本與帳本"
             "第一筆都會標示目前是哪一個。\n\n"
             "注意：Space 重啟後代碼會失效，重新產生即可；免費 Space 會"

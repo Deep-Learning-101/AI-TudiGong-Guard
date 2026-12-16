@@ -25,11 +25,15 @@ def check(name, cond, detail=""):
     print(("PASS " if cond else "FAIL ") + name + (" | " + detail if detail else ""))
 
 
-# 1. resolve_key：BYOK 優先、空白讀 secret、都沒有未設定
+# 1. resolve_key：預設只用 BYOK 不讀 secret (公開展示不燒擁有者
+# 額度)；TUDIGONG_DEMO_ALLOW_SECRET 開啟後空白才讀 secret
+os.environ.pop("TUDIGONG_DEMO_ALLOW_SECRET", None)
 os.environ["GEMINI_API_KEY"] = "fake-gemini"
 os.environ["NVIDIA_API_KEY"] = "fake-nvidia"
 os.environ["VLLM_SR_API_KEY"] = "fake-vllm"
-check("gemini 空白讀 secret", core.resolve_key("gemini", "") == ("fake-gemini", "Space secret"))
+check("預設空白不讀 secret", core.resolve_key("gemini", "") == ("", "未設定"))
+os.environ["TUDIGONG_DEMO_ALLOW_SECRET"] = "1"
+check("開關開啟空白讀 secret", core.resolve_key("gemini", "") == ("fake-gemini", "Space secret"))
 check("gemini BYOK 優先", core.resolve_key("gemini", "byok") == ("byok", "BYOK"))
 check("nvidia 空白讀 secret", core.resolve_key("nvidia", " ")[1] == "Space secret")
 check("router 空白讀 secret", core.resolve_key("router", None)[1] == "Space secret")
@@ -58,7 +62,7 @@ for preset, url, model in CASES:
                       and ("400" in msg or "401" in msg)),
               msg[:100].replace("\n", " "))
 
-# 3. 兩邊都沒金鑰：訊息講明兩個填法
+# 3. 沒金鑰：訊息只講 BYOK，不露 secret 名稱
 for k in ("GEMINI_API_KEY", "NVIDIA_API_KEY", "VLLM_SR_API_KEY"):
     os.environ.pop(k, None)
 try:
@@ -67,8 +71,8 @@ try:
                              "injection", {"text": "x"})
     check("沒金鑰應擋", False)
 except Exception as exc:
-    check("沒金鑰訊息含 BYOK 與 secret 名",
-          "BYOK" in str(exc) and "GEMINI_API_KEY" in str(exc), str(exc)[:80])
+    check("沒金鑰訊息含 BYOK 不含 secret 名",
+          "BYOK" in str(exc) and "GEMINI_API_KEY" not in str(exc), str(exc)[:80])
 
 # 4. list_models：rules/native 不組網址；gemini 用 secret 打對清單端點
 check("rules 列出回說明", core.list_models("openai", "", "", preset="rules")[0] is False)
