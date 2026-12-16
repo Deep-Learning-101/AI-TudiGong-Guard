@@ -14,7 +14,7 @@ Fixed demo policy (core.POLICY, enforce): recipients limited to
 boss@example.com, paths limited to the sandbox project dir. The judge
 is the first configured decision model by secret priority
 (VLLM_SR_API_KEY, then NVIDIA_API_KEY, then GEMINI_API_KEY /
-AI_STUDIO_API_KEY), falling back to the built-in heuristic rules when
+AI_STUDIO_API_KEY, then OPENAI_API_KEY), falling back to the built-in heuristic rules when
 none is set; the active judge is named in the session's first ledger
 event and on the tab. State is in-memory + temp dirs; a Space restart invalidates
 tokens. POST JSON-RPC only (no SSE), same v1 limit as http_proxy.
@@ -117,7 +117,7 @@ class GuardSession:
         judge = None
         self.judge_label = "內建規則包 (HeuristicJudge)"
         # Endpoint judge is separate from the showcase judge.
-        # Priority: Decision 3.0, NVIDIA, Gemini; first configured
+        # Priority: Decision 3.0, NVIDIA, Gemini, OpenAI; first
         # secret wins. Label must match the actual class, never
         # claim a model judge for a silent fallback.
         for env_key, spec, cls_name, label in (
@@ -132,7 +132,10 @@ class GuardSession:
                  "Gemini Decision 2 (gemini-decision-2)"),
                 ("AI_STUDIO_API_KEY", "gemini-decision",
                  "GeminiDecisionJudge",
-                 "Gemini Decision 2 (gemini-decision-2)")):
+                 "Gemini Decision 2 (gemini-decision-2)"),
+                ("OPENAI_API_KEY", "openai-decision",
+                 "OpenAIDecisionJudge",
+                 "OpenAI GPT-6 Luna (gpt-6-luna)")):
             if not os.environ.get(env_key):
                 continue
             try:

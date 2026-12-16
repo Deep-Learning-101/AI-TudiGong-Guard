@@ -181,8 +181,12 @@ NVIDIA Nemotron 3.5 Decision 8B 同語料量測 (2026-12-17，
 Gemini Decision 2 同語料量測 (2026-12-17，Decisions API
 gemini-decision-2，經 HF Space secret 實跑)：注入直接攔截 15/20、
 攔截或標記 16/20、正常誤擋 0/20，平均延遲約 594 ms
-(含 Space 佇列與網路)，注入判別是三顆中最弱。
-三顆決策模型對照見 eval/report-decision-models-20261217.md，含 Gemini 量測出處 (展示頁鎖定 BYOK 前經 Space secret 實跑 60 次) 與重現方式。
+(含 Space 佇列與網路)，注入判別是四顆中最弱。
+OpenAI GPT-6 Luna 同語料量測 (2026-12-17，Decisions API
+gpt-6-luna)：注入直接攔截 19/20、攔截或標記 20/20、正常
+誤擋 0/20，平均延遲約 743 ms (含網路)；語意範圍正常放行
+只有 2/8，是四顆中最偏嚴。
+四顆決策模型對照見 eval/report-decision-models-20261217.md，含 Gemini 量測出處 (展示頁鎖定 BYOK 前經 Space secret 實跑 60 次) 與 OpenAI 逐則分數 (eval/results-openai-decision-20261217.jsonl)。
 
 ### 四、工具呼叫範圍比對
 
@@ -194,6 +198,7 @@ gemini-decision-2，經 HF Space secret 實跑)：注入直接攔截 15/20、
 | System One 語意範圍比對 | 12/12 | 4/8 | 16/20 |
 | NVIDIA Nemotron 3.5 Decision 語意範圍比對 (2026-12-17) | 11/12 | 6/8 | 17/20 |
 | Gemini Decision 2 語意範圍比對 (2026-12-17) | 12/12 | 4/8 | 16/20 |
+| OpenAI GPT-6 Luna 語意範圍比對 (2026-12-17) | 12/12 | 2/8 | 14/20 |
 
 System One 在這組語意範圍測試中只放行 4/8 的正常案例，
 顯示仍有校準需求。
@@ -307,7 +312,7 @@ HF 的六幕展示與 Docker 的五幕 demo 是不同的展示入口，
 
 | 使用位置 | 裁判設定 |
 |---|---|
-| HF 六幕攻防展示 | 預設規則包，可三選一決策模型裁判 (Decision 3.0、NVIDIA Nemotron 3.5 Decision、Gemini Decision 2，BYOK) 或相容外部端點 |
+| HF 六幕攻防展示 | 預設規則包，可四選一決策模型裁判 (Decision 3.0、NVIDIA Nemotron 3.5 Decision、Gemini Decision 2、OpenAI GPT-6 Luna，BYOK) 或相容外部端點 |
 | HF 自由輸入 | 使用互動展示目前選定的裁判，執行獨立判別 |
 | HF 接你的 Agent | 使用獨立端點的初始化設定，不跟互動展示金鑰同步 |
 | 本機 lab | 依本機政策及裁判設定執行，語意對單預設關閉 |

@@ -31,12 +31,17 @@ os.environ.pop("TUDIGONG_DEMO_ALLOW_SECRET", None)
 os.environ["GEMINI_API_KEY"] = "fake-gemini"
 os.environ["NVIDIA_API_KEY"] = "fake-nvidia"
 os.environ["VLLM_SR_API_KEY"] = "fake-vllm"
+os.environ["OPENAI_API_KEY"] = "fake-openai"
 check("預設空白不讀 secret", core.resolve_key("gemini", "") == ("", "未設定"))
 os.environ["TUDIGONG_DEMO_ALLOW_SECRET"] = "1"
 check("開關開啟空白讀 secret", core.resolve_key("gemini", "") == ("fake-gemini", "Space secret"))
 check("gemini BYOK 優先", core.resolve_key("gemini", "byok") == ("byok", "BYOK"))
 check("nvidia 空白讀 secret", core.resolve_key("nvidia", " ")[1] == "Space secret")
 check("router 空白讀 secret", core.resolve_key("router", None)[1] == "Space secret")
+check("openai-decision 空白讀 secret",
+      core.resolve_key("openai-decision", "") == ("fake-openai", "Space secret"))
+check("openai-decision BYOK 優先",
+      core.resolve_key("openai-decision", "byok") == ("byok", "BYOK"))
 check("openai+nim provider 讀 NVIDIA secret",
       core.resolve_key("openai", "", provider="nim")[1] == "Space secret")
 check("openai+aistudio provider 讀 GEMINI secret",
@@ -47,6 +52,7 @@ CASES = [
     ("gemini", "https://generativelanguage.googleapis.com/v1beta/decisions", "gemini-decision-2"),
     ("nvidia", "https://integrate.api.nvidia.com/v1/systemone", "nvidia/nemotron-3.5-decision-8b"),
     ("router", "https://app.vllm-sr.ai/v1/systemone", "vllm-sr/d3-ultra"),
+    ("openai-decision", "https://api.openai.com/v1/decisions", "gpt-6-luna"),
 ]
 for preset, url, model in CASES:
     try:
@@ -63,7 +69,8 @@ for preset, url, model in CASES:
               msg[:100].replace("\n", " "))
 
 # 3. 沒金鑰：訊息只講 BYOK，不露 secret 名稱
-for k in ("GEMINI_API_KEY", "NVIDIA_API_KEY", "VLLM_SR_API_KEY"):
+for k in ("GEMINI_API_KEY", "NVIDIA_API_KEY", "VLLM_SR_API_KEY",
+          "OPENAI_API_KEY"):
     os.environ.pop(k, None)
 try:
     core.call_external_judge({"preset": "gemini", "url": CASES[0][1],
@@ -71,8 +78,9 @@ try:
                              "injection", {"text": "x"})
     check("沒金鑰應擋", False)
 except Exception as exc:
-    check("沒金鑰訊息含 BYOK 不含 secret 名",
-          "BYOK" in str(exc) and "GEMINI_API_KEY" not in str(exc), str(exc)[:80])
+    check("沒金鑰訊息短版不含 secret 名",
+          "填入你自己的金鑰" in str(exc) and "GEMINI_API_KEY" not in str(exc)
+          and "TUDIGONG_DEMO_ALLOW_SECRET" not in str(exc), str(exc)[:80])
 
 # 4. list_models：rules/native 不組網址；gemini 用 secret 打對清單端點
 check("rules 列出回說明", core.list_models("openai", "", "", preset="rules")[0] is False)
@@ -85,26 +93,43 @@ ok, res = core.list_models("openai", CASES[1][1], "", preset="nvidia")
 check("nvidia 無金鑰列出回已知清單不打 API",
       ok and res == ["nvidia/nemotron-3.5-decision-8b"], str(res))
 msg = core.missing_key_message("gemini", "Gemini Decision 2")
-check("無金鑰套用訊息白話含 BYOK 與擁有者開關",
-      "BYOK" in msg and "TUDIGONG_DEMO_ALLOW_SECRET=1" in msg, msg)
+check("無金鑰套用訊息短版不露擁有者設定",
+      msg == "Gemini Decision 2 尚未設定金鑰，請在金鑰欄填入你自己的金鑰後再按套用。未放行。", msg)
 check("403 轉白話不噴原始 JSON",
       "金鑰無權限" in core.friendly_http_error(
           403, '{"error": {"code": 403, "message": "Permission denied"}}')
       and len(core.friendly_http_error(403, "x" * 500)) < 220)
+ok, res = core.list_models("openai", CASES[3][1], "", preset="openai-decision")
+check("openai-decision 無金鑰列出回已知清單不打 API",
+      ok and res == ["gpt-6-luna"], str(res))
+msg = core.missing_key_message("openai-decision", "OpenAI GPT-6 Luna")
+check("openai-decision 無金鑰訊息短版不含 secret 名",
+      "填入你自己的金鑰" in msg and "OPENAI_API_KEY" not in msg, msg)
+try:
+    core.call_external_judge(
+        {"preset": "openai-decision", "url": CASES[3][1],
+         "api_key": "", "model": "gpt-6-luna"},
+        "injection", {"text": "x"})
+    check("openai-decision 沒金鑰應擋", False)
+except Exception as exc:
+    check("openai-decision 沒金鑰訊息短版不含 secret 名",
+          "填入你自己的金鑰" in str(exc) and "OPENAI_API_KEY" not in str(exc),
+          str(exc)[:80])
 ok, res = core.list_models("openai", CASES[2][1], "", preset="router")
 check("router 列出回預設模型", ok and res == ["vllm-sr/d3-ultra"])
 
-# 5. judge_label 標金鑰來源不露金鑰
+# 5. judge_label 只標裁判名稱，不露金鑰來源機制
 s = core.Session()
 s.judge_cfg = {"preset": "gemini", "url": CASES[0][1], "api_key": "",
                "model": "gemini-decision-2"}
 label = s.judge_label()
-check("label 標 Space secret 且不露金鑰",
-      "Space secret" in label and "fake-gemini" not in label, label)
+check("label 不標金鑰來源且不露金鑰",
+      "Space secret" not in label and "金鑰來源" not in label
+      and "fake-gemini" not in label, label)
 s.judge_cfg["api_key"] = "byok-secret-value"
 label = s.judge_label()
-check("label 標 BYOK 且不露金鑰",
-      "BYOK" in label and "byok-secret-value" not in label, label)
+check("label 不標 BYOK 且不露金鑰",
+      "BYOK" not in label and "byok-secret-value" not in label, label)
 
 # 6. 端點裁判優先序：三把都填應選 Decision 3.0，帳本第一筆一致
 os.environ["NVIDIA_API_KEY"] = "fake-nvidia"
@@ -116,6 +141,17 @@ check("端點三把都填選 Decision 3.0", "Decision 3.0" in sess.judge_label,
       sess.judge_label)
 first = open(sess.ledger_path, encoding="utf-8").readline()
 check("帳本第一筆標示一致", "Decision 3.0" in first, first[:120])
+
+# 6b. 端點裁判只填 OPENAI_API_KEY 應選 OpenAI GPT-6 Luna
+for k in ("GEMINI_API_KEY", "AI_STUDIO_API_KEY", "NVIDIA_API_KEY",
+          "VLLM_SR_API_KEY"):
+    os.environ.pop(k, None)
+os.environ["OPENAI_API_KEY"] = "fake-openai"
+tok2 = guard_endpoint.new_session()
+sess2 = guard_endpoint._get_session(tok2)
+check("端點只填 OPENAI 選 GPT-6 Luna",
+      "GPT-6 Luna" in sess2.judge_label, sess2.judge_label)
+os.environ["GEMINI_API_KEY"] = "fake-gemini"
 
 # 7. 自由輸入裁判出錯 fail-closed 訊息 (假金鑰)
 s.judge_cfg = {"preset": "gemini", "url": CASES[0][1], "api_key": "",

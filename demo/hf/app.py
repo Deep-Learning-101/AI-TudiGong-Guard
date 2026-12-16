@@ -46,6 +46,8 @@ PRESET_DEFAULTS = {
                "nvidia/nemotron-3.5-decision-8b"),
     "gemini": ("https://generativelanguage.googleapis.com"
                "/v1beta/decisions", "gemini-decision-2"),
+    "openai-decision": ("https://api.openai.com/v1/decisions",
+                        "gpt-6-luna"),
 }
 
 
@@ -144,11 +146,9 @@ def fetch_models(preset, provider, url, key):
                 "已帶入預設模型 %s，填金鑰後按套用即可；"
                 "也可下拉換選或直接輸入其他模型名。"
                 % result[0])
-    _k, src = core.resolve_key(preset, key, provider=provider, url=url)
-    note = "" if src == "未設定" else " (金鑰來源：" + src + ")"
     return (gr.update(choices=result, value=result[0]),
-            "共 %d 個模型，已帶入第一個，可下拉換選或直接輸入。%s"
-            % (len(result), note))
+            "共 %d 個模型，已帶入第一個，可下拉換選或直接輸入。"
+            % len(result))
 
 
 def apply_judge(sid, preset, provider, url, key, model, model_dd):
@@ -162,7 +162,8 @@ def apply_judge(sid, preset, provider, url, key, model, model_dd):
         url = url or core.PROVIDERS.get(provider, "")
     if preset == "openai":
         model = (model_dd or "").strip() or (model or "").strip()
-    elif preset in ("router", "nvidia", "gemini"):
+    elif preset in ("router", "nvidia", "gemini",
+                    "openai-decision"):
         # 決策 preset 以自動帶入的模型名稱欄為準，下拉殘留不搶。
         model = (model or "").strip() or (model_dd or "").strip()
     _k, key_source = core.resolve_key(preset, key, provider=provider,
@@ -249,7 +250,8 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
                      ("OpenAI 相容端點 (聊天補全 + 裁判提示詞)", "openai"),
                      ("Decision 3.0 (vLLM Semantic Router 的 System One 端點)", "router"),
                      ("NVIDIA Nemotron 3.5 Decision 8B (託管 API)", "nvidia"),
-                     ("Gemini Decision 2 (Google AI Studio Decisions API)", "gemini")],
+                     ("Gemini Decision 2 (Google AI Studio Decisions API)", "gemini"),
+                     ("OpenAI GPT-6 Luna (Decisions API)", "openai-decision")],
             value="rules", label="裁判來源")
         provider_in = gr.Dropdown(
             choices=[("OpenAI", "openai"), ("NVIDIA NIM", "nim"),
