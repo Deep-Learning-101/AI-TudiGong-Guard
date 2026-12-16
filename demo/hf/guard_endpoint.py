@@ -112,17 +112,32 @@ class GuardSession:
                 snapshotter = None
         judge = None
         self.judge_label = "內建規則包 (HeuristicJudge)"
-        if os.environ.get("VLLM_SR_API_KEY"):
+        # Endpoint judge is separate from the showcase judge.
+        # Priority: Decision 3.0, NVIDIA, Gemini; first configured
+        # secret wins. Label must match the actual class, never
+        # claim a model judge for a silent fallback.
+        for env_key, spec, cls_name, label in (
+                ("VLLM_SR_API_KEY", "systemone", "SystemOneJudge",
+                 "Decision 3.0 / System One (vllm-sr/d3-ultra)"),
+                ("NVIDIA_API_KEY", "nvidia-decision",
+                 "NvidiaDecisionJudge",
+                 "NVIDIA Nemotron 3.5 Decision 8B "
+                 "(nvidia/nemotron-3.5-decision-8b)"),
+                ("GEMINI_API_KEY", "gemini-decision",
+                 "GeminiDecisionJudge",
+                 "Gemini Decision 2 (gemini-decision-2)"),
+                ("AI_STUDIO_API_KEY", "gemini-decision",
+                 "GeminiDecisionJudge",
+                 "Gemini Decision 2 (gemini-decision-2)")):
+            if not os.environ.get(env_key):
+                continue
             try:
                 from tudigong.judge import make_judge
-                cand = make_judge("systemone")
-                # make_judge silently falls back to HeuristicJudge on
-                # unknown specs (e.g. an outdated deployed judge.py);
-                # never let the label claim System One for a fallback.
-                if type(cand).__name__ == "SystemOneJudge":
+                cand = make_judge(spec)
+                if type(cand).__name__ == cls_name:
                     judge = cand
-                    self.judge_label = ("Decision 3.0 / System One "
-                                        "(vllm-sr/d3-ultra)")
+                    self.judge_label = label
+                    break
             except Exception:
                 judge = None
         self.ctx = Ctx(Ledger(self.ledger_path), policy, self.kill_file,

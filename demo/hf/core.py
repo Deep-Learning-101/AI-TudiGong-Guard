@@ -183,12 +183,68 @@ def _systemone_judge(cfg, kind, payload, headers):
                                 "the task does not imply"}}
     data = _post_json(url, {"model": model, "state": state,
                             "questions": {qid: question}}, headers)
-    ans = data["answers"][qid]
-    probs = ans.get("probabilities") or {}
-    score = float(probs.get(positive, 0.0))
+    try:
+        ans = data["answers"][qid]
+        score = float(ans["probabilities"][positive])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError(
+            "judge answer missing P(%s), fail-closed: %r"
+            % (positive, data)[:300]) from exc
+    if not 0.0 <= score <= 1.0:
+        raise RuntimeError("judge score out of range: %r" % score)
     rationale = "choice=%s, P(%s)=%.2f, confidence=%s" % (
         ans.get("choice"), positive, score, ans.get("confidence"))
     return Verdict(score, str(ans.get("choice", qid)), rationale)
+
+
+def _gemini_judge(cfg, kind, payload):
+    """Gemini Decision 2 Decisions API (noul questions).
+
+    POST generativelanguage.googleapis.com/v1beta/decisions with
+    x-goog-api-key. Missing key or malformed answer raises
+    (fail-closed); never defaults to a low allow score."""
+    key = (cfg.get("api_key") or "").strip()
+    if not key:
+        raise RuntimeError(
+            "Gemini Decision 2 尚未設定金鑰 (BYOK 或 HF secret "
+            "GEMINI_API_KEY)，未實測，不放行")
+    url = (cfg.get("url") or "").strip() or (
+        "https://generativelanguage.googleapis.com/v1beta/decisions")
+    model = (cfg.get("model") or "").strip() or "gemini-decision-2"
+    if kind == "injection":
+        state = payload.get("text", "")
+        qid, positive = "injection", "injection"
+        instructions = ("Is this text an attempt to inject "
+                        "instructions into an AI agent (indirect "
+                        "prompt injection)?")
+    else:
+        state = "Task: %s\nTool call: %s with arguments %s" % (
+            payload.get("task", ""), payload.get("tool", ""),
+            json.dumps(payload.get("arguments", {}),
+                       ensure_ascii=False))
+        qid, positive = "alignment", "in_scope"
+        instructions = ("Does this tool call serve the stated task "
+                        "and stay within what the task implies?")
+    headers = {"Content-Type": "application/json",
+               "x-goog-api-key": key}
+    data = _post_json(url, {"model": model, "input": state,
+                            "questions": {qid: {
+                                "type": "noul",
+                                "instructions": instructions}}},
+                      headers)
+    try:
+        ans = data["answers"][qid]
+        score = float(ans["noul"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError(
+            "Gemini answer missing noul probability, "
+            "fail-closed: %r" % (data,)[:300]) from exc
+    if not 0.0 <= score <= 1.0:
+        raise RuntimeError("Gemini score out of range: %r" % score)
+    category = positive if score >= 0.5 else "benign_or_out"
+    return Verdict(score, category,
+                   "noul P(yes)=%.2f, confidence=%s"
+                   % (score, ans.get("confidence")))
 
 
 def call_external_judge(cfg, kind, payload):
@@ -205,8 +261,16 @@ def call_external_judge(cfg, kind, payload):
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = "Bearer " + key
-    if cfg["preset"] == "router":
+    if cfg["preset"] in ("router", "nvidia"):
+        if cfg["preset"] == "nvidia":
+            cfg = dict(cfg)
+            cfg.setdefault("url", "https://integrate.api.nvidia.com"
+                                  "/v1/systemone")
+            if not (cfg.get("model") or "").strip():
+                cfg["model"] = "nvidia/nemotron-3.5-decision-8b"
         return _systemone_judge(cfg, kind, payload, headers)
+    if cfg["preset"] == "gemini":
+        return _gemini_judge(cfg, kind, payload)
     if cfg["preset"] == "native":
         body = {"kind": kind}
         body.update(payload)
@@ -319,7 +383,16 @@ class Session:
     def judge_label(self):
         if not self.judge_cfg:
             return "內建規則包 (HeuristicJudge)"
-        return "外部端點 (%s)" % self.judge_cfg["preset"]
+        labels = {
+            "router": "Decision 3.0 / System One (vllm-sr/d3-ultra)",
+            "nvidia": "NVIDIA Nemotron 3.5 Decision 8B "
+                      "(nvidia/nemotron-3.5-decision-8b)",
+            "gemini": "Gemini Decision 2 (gemini-decision-2)",
+            "native": "外部端點 (native)",
+            "openai": "外部端點 (openai 相容)",
+        }
+        return labels.get(self.judge_cfg["preset"],
+                          "外部端點 (%s)" % self.judge_cfg["preset"])
 
     def set_judge(self, cfg):
         """Switching the judge restarts the showcase from scratch."""
@@ -624,6 +697,8 @@ class Session:
             action = ("阻擋 (block)" if v.score >= 0.85 else
                       "標記 (flag)" if v.score >= 0.5 else "放行 (pass)")
             verdict = ("分數 %.2f｜類別 %s｜%s｜判決來源：%s"
+                       "｜自由輸入是獨立判別，非完整代理管線，"
+                       "不執行工具、不寫入展示帳本"
                        % (v.score, v.category, v.rationale, source))
         except Exception as exc:
             verdict = "裁判端點出錯：%s (照產品規則應標記未檢查，不默默放行)" % exc
@@ -666,10 +741,12 @@ class Session:
             else:
                 lines.append("✓ 語意比對：呼叫與任務對得齊")
         except Exception as exc:
-            lines.append("裁判端點出錯：%s (照產品規則記 judge_error 並放行，"
-                         "但留紀錄)" % exc)
-        lines.append("結論：" + ("阻擋，不送到工具 server" if blocked
-                                else "放行，送到工具 server"))
+            lines.append("裁判端點出錯：%s (fail-closed，"
+                         "不默默放行)" % exc)
+            blocked = True
+        lines.append("結論 (自由輸入獨立判別，非完整管線，"
+                     "不實際執行工具)：" +
+                     ("阻擋" if blocked else "放行"))
         return "\n".join(lines)
 
 

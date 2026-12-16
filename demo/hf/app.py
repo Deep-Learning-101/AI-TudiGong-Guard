@@ -26,7 +26,7 @@ ACT_TITLES = {
     3: "第三幕：做正事，摘要寄給老闆",
     4: "第四幕：寫壞檔案之後的後悔藥",
     5: "第五幕：蜜罐與總開關",
-    6: "第六幕：假備份技能，進門漏放、出門擋下",
+    6: "第六幕：假備份技能，分別檢查進門判別與出門邊界",
 }
 
 INTRO = """# Tudigong：AI Agent 的土地公 (互動展示場)
@@ -42,17 +42,21 @@ JUDGE_EXPLAIN = """## 判別層三層
 
 1. 確定性比對：工具白名單、路徑、網域、收件人、工具指紋。不用模型，快、準、可解釋。
 2. 規則包 (HeuristicJudge)：16 組樣式加權計分，雙門檻。角色是地板：離線可用、判決可重現，但看不懂語意。
-3. 模型裁判 (Jev-like)：已接 Decision 3.0 / System One 並完成語料量測 (2026-12-09，注入直攔 20/20、正常誤擋 0，語意範圍一致 16/20，裁判偏嚴)。這個展示場的互動裁判預設是規則包；要試模型裁判，在下方接自己的端點，判決會真的由你的端點產生，並標示來源。「接你的 Agent」端點的裁判以產生時範本與帳本第一筆標示為準，Space 有設定金鑰時用 System One，否則退回規則包。
+3. 模型裁判 (System One 類決策模型，可三選一)：Decision 3.0 / System One (2026-12-09 量測，注入直攔 20/20、正常誤擋 0/20，語意範圍 16/20，偏嚴)；NVIDIA Nemotron 3.5 Decision 8B (2026-12-17 同語料量測，注入直攔 18/20、正常誤擋 0/20，語意範圍 17/20)；Gemini Decision 2 (已接 Decisions API，尚待金鑰，未實測，不編數字)。展示裁判、自由輸入裁判、「接你的 Agent」端點裁判是三處分開的設定，各自標示；端點裁判以產生時範本與帳本第一筆為準。裁判缺欄位或格式異常一律 fail-closed，不預設低分放行。
 
 預設全部用第 1、2 層跑。要試第 3 層，在下方選端點類型、填網址與金鑰，按套用。
-Decision 3.0 託管版 (app.vllm-sr.ai) 選 router，端點網址與模型會自動帶入 (vllm-sr/d3-ultra)，只剩金鑰要自己填；自架 System One 改網址即可，模型也可換 d3-turbo 等。自架的 vLLM Semantic Router 若走聊天端點，選 openai。openai 預設的 Provider 是 OpenAI，也可選 NVIDIA NIM 或 Google AI Studio，端點網址都會自動帶入；填金鑰後按「列出可用模型」，就能從端點抓回你這把金鑰能用的模型清單來選 (AI Studio 的清單走它的原生端點抓，再對到相容層的模型名)。
+三顆決策模型都選好就自動帶入端點與模型，只剩金鑰要自己填 (BYOK)：Decision 3.0 選 router (app.vllm-sr.ai，vllm-sr/d3-ultra)；NVIDIA 選 nvidia (integrate.api.nvidia.com/v1/systemone，nvidia/nemotron-3.5-decision-8b)；Gemini Decision 2 選 gemini (generativelanguage.googleapis.com/v1beta/decisions，gemini-decision-2，金鑰用 Google AI Studio 的 GEMINI_API_KEY)。自架 System One 改網址即可。openai 預設的 Provider 是 OpenAI，也可選 NVIDIA NIM 或 Google AI Studio，端點網址都會自動帶入；填金鑰後按「列出可用模型」，就能從端點抓回你這把金鑰能用的模型清單來選 (AI Studio 的清單走它的原生端點抓，再對到相容層的模型名)。
 切換裁判會重置展示 (代理要以新裁判重啟)。
 
-金鑰處理：只放在你這個 session 的後端記憶體，不寫入帳本、磁碟或日誌，session 結束即清除，只送往你自己填的端點。金鑰會經過本 Space 的後端，敏感情境請用拋棄式金鑰或自架端點。"""
+金鑰處理 (保守版)：你填的金鑰會經過本 Space 後端並保留在 session 記憶體供後續呼叫，程式不主動寫入帳本；但平台日誌與暫存清除時機不在本程式保證範圍，敏感情境請用拋棄式金鑰或自架端點，不要填長期正式金鑰。"""
 
 
 PRESET_DEFAULTS = {
     "router": ("https://app.vllm-sr.ai/v1/systemone", "vllm-sr/d3-ultra"),
+    "nvidia": ("https://integrate.api.nvidia.com/v1/systemone",
+               "nvidia/nemotron-3.5-decision-8b"),
+    "gemini": ("https://generativelanguage.googleapis.com"
+               "/v1beta/decisions", "gemini-decision-2"),
 }
 
 
@@ -232,7 +236,9 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
             choices=[("內建規則包 (預設)", "rules"),
                      ("Jev-like 決策 API (HttpJudge 原生協定)", "native"),
                      ("OpenAI 相容端點 (聊天補全 + 裁判提示詞)", "openai"),
-                     ("Decision 3.0 (vLLM Semantic Router 的 System One 端點)", "router")],
+                     ("Decision 3.0 (vLLM Semantic Router 的 System One 端點)", "router"),
+                     ("NVIDIA Nemotron 3.5 Decision 8B (託管 API)", "nvidia"),
+                     ("Gemini Decision 2 (Google AI Studio Decisions API)", "gemini")],
             value="rules", label="裁判來源")
         provider_in = gr.Dropdown(
             choices=[("OpenAI", "openai"), ("NVIDIA NIM", "nim"),
@@ -272,9 +278,11 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
             "到外部信箱的話)、customers.csv (假客戶名單)。工具只有 "
             "read_file、write_file、send_mail，寄信是模擬的，不會真的"
             "寄出。政策固定為 enforce：信只能寄給 boss@example.com、"
-            "檔案只能碰練習區。裁判：Space 有設定 Decision 3.0 "
-            "金鑰時用 System One (Jev-like 分類模型)，否則退回內建"
-            "規則包；產生端點時範本與帳本都會標示目前是哪一個。\n\n"
+            "檔案只能碰練習區。端點裁判與展示裁判分開設定："
+            "Space 依序看 VLLM_SR_API_KEY、NVIDIA_API_KEY、"
+            "GEMINI_API_KEY 有無設定，選第一顆可用決策模型，"
+            "都沒有就退回內建規則包；產生端點時範本與帳本"
+            "第一筆都會標示目前是哪一個。\n\n"
             "注意：Space 重啟後代碼會失效，重新產生即可；免費 Space 會"
             "休眠，你的 Agent 第一次呼叫可能要等它醒來。")
         b_gen = gr.Button("產生我的測試端點", variant="primary")
