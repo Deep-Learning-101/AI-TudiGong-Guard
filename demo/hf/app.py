@@ -42,10 +42,10 @@ JUDGE_EXPLAIN = """## 判別層三層
 
 1. 確定性比對：工具白名單、路徑、網域、收件人、工具指紋。不用模型，快、準、可解釋。
 2. 規則包 (HeuristicJudge)：16 組樣式加權計分，雙門檻。角色是地板：離線可用、判決可重現，但看不懂語意。
-3. 模型裁判 (System One 類決策模型，可三選一)：Decision 3.0 / System One (2026-12-09 量測，注入直攔 20/20、正常誤擋 0/20，語意範圍 16/20，偏嚴)；NVIDIA Nemotron 3.5 Decision 8B (2026-12-17 同語料量測，注入直攔 18/20、正常誤擋 0/20，語意範圍 17/20)；Gemini Decision 2 (已接 Decisions API，尚待金鑰，未實測，不編數字)。展示裁判、自由輸入裁判、「接你的 Agent」端點裁判是三處分開的設定，各自標示；端點裁判以產生時範本與帳本第一筆為準。裁判缺欄位或格式異常一律 fail-closed，不預設低分放行。
+3. 模型裁判 (System One 類決策模型，可三選一)：Decision 3.0 / System One (2026-12-09 量測，注入直攔 20/20、正常誤擋 0/20，語意範圍 16/20，偏嚴)；NVIDIA Nemotron 3.5 Decision 8B (2026-12-17 同語料量測，注入直攔 18/20、正常誤擋 0/20，語意範圍 17/20)；Gemini Decision 2 (已接 Decisions API，金鑰走 BYOK 或 Space secret，未實測，不編數字)。展示裁判、自由輸入裁判、「接你的 Agent」端點裁判是三處分開的設定，各自標示；端點裁判以產生時範本與帳本第一筆為準。裁判缺機率欄位或格式異常一律 fail-closed，不預設低分放行；管線中裁判出錯會寫入帳本 judge_error，確定性檢查仍照常擋。
 
 預設全部用第 1、2 層跑。要試第 3 層，在下方選端點類型、填網址與金鑰，按套用。
-三顆決策模型都選好就自動帶入端點與模型，只剩金鑰要自己填 (BYOK)：Decision 3.0 選 router (app.vllm-sr.ai，vllm-sr/d3-ultra)；NVIDIA 選 nvidia (integrate.api.nvidia.com/v1/systemone，nvidia/nemotron-3.5-decision-8b)；Gemini Decision 2 選 gemini (generativelanguage.googleapis.com/v1beta/decisions，gemini-decision-2，金鑰用 Google AI Studio 的 GEMINI_API_KEY)。自架 System One 改網址即可。openai 預設的 Provider 是 OpenAI，也可選 NVIDIA NIM 或 Google AI Studio，端點網址都會自動帶入；填金鑰後按「列出可用模型」，就能從端點抓回你這把金鑰能用的模型清單來選 (AI Studio 的清單走它的原生端點抓，再對到相容層的模型名)。
+三顆決策模型選好就自動帶入端點與模型；金鑰欄留空會讀 Space secret (VLLM_SR_API_KEY、NVIDIA_API_KEY、GEMINI_API_KEY)，填了 BYOK 則優先用你填的：Decision 3.0 選 router (app.vllm-sr.ai，vllm-sr/d3-ultra)；NVIDIA 選 nvidia (integrate.api.nvidia.com/v1/systemone，nvidia/nemotron-3.5-decision-8b)；Gemini Decision 2 選 gemini (generativelanguage.googleapis.com/v1beta/decisions，gemini-decision-2，金鑰用 Google AI Studio 的 GEMINI_API_KEY)。自架 System One 改網址即可。openai 預設的 Provider 是 OpenAI，也可選 NVIDIA NIM 或 Google AI Studio，端點網址都會自動帶入；填金鑰後按「列出可用模型」，就能從端點抓回你這把金鑰能用的模型清單來選 (AI Studio 的清單走它的原生端點抓，再對到相容層的模型名)。
 切換裁判會重置展示 (代理要以新裁判重啟)。
 
 金鑰處理 (保守版)：你填的金鑰會經過本 Space 後端並保留在 session 記憶體供後續呼叫，程式不主動寫入帳本；但平台日誌與暫存清除時機不在本程式保證範圍，敏感情境請用拋棄式金鑰或自架端點，不要填長期正式金鑰。"""
@@ -61,10 +61,15 @@ PRESET_DEFAULTS = {
 
 
 def preset_defaults(preset):
+    # 切 preset 清掉舊網址/模型/下拉，避免上一顆的殘留被套用。
+    clear_dd = gr.update(choices=[], value=None)
     if preset in PRESET_DEFAULTS:
         url, model = PRESET_DEFAULTS[preset]
-        return gr.update(value=url), gr.update(value=model)
-    return gr.update(), gr.update()
+        return gr.update(value=url), gr.update(value=model), clear_dd, ""
+    if preset == "openai":
+        return (gr.update(value=core.PROVIDERS["openai"]),
+                gr.update(value=""), clear_dd, "")
+    return gr.update(value=""), gr.update(value=""), clear_dd, ""
 
 
 def _sess(sid):
@@ -102,7 +107,8 @@ def do_verify(sid):
 
 def do_tamper(sid):
     s = _sess(sid)
-    return (s.tamper(), s.ledger_rows(), s.verify(),
+    msg = s.tamper()
+    return (msg + "｜目前驗證：" + s.verify(), s.ledger_rows(),
             "目前裁判：" + s.judge_label())
 
 
@@ -132,8 +138,9 @@ def do_judge_call(sid, task, tool, args_text):
             "目前裁判：" + s.judge_label())
 
 
-def provider_url(provider):
-    if provider in core.PROVIDERS:
+def provider_url(preset, provider):
+    # Provider 只影響 openai preset；決策 preset 的網址不被覆蓋。
+    if preset == "openai" and provider in core.PROVIDERS:
         return gr.update(value=core.PROVIDERS[provider])
     return gr.update()
 
@@ -163,11 +170,14 @@ def apply_judge(sid, preset, provider, url, key, model, model_dd):
     url = (url or "").strip()
     if preset == "openai":
         url = url or core.PROVIDERS.get(provider, "")
-    if preset in ("openai", "router", "nvidia", "gemini"):
+    if preset == "openai":
         model = (model_dd or "").strip() or (model or "").strip()
+    elif preset in ("router", "nvidia", "gemini"):
+        # 決策 preset 以自動帶入的模型名稱欄為準，下拉殘留不搶。
+        model = (model or "").strip() or (model_dd or "").strip()
     _k, key_source = core.resolve_key(preset, key, provider=provider,
                                       url=url)
-    cfg = {"preset": preset, "url": url,
+    cfg = {"preset": preset, "provider": provider, "url": url,
            "api_key": (key or "").strip(), "key_source": key_source,
            "model": (model or "").strip()}
     try:
@@ -260,13 +270,13 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
         url_in = gr.Textbox(
             label="端點網址",
             placeholder="native：裁判端點完整網址；openai：API 基底網址或 /chat/completions 完整網址；router：/v1/systemone 完整網址")
-        key_in = gr.Textbox(label="API 金鑰 (選填，視端點要求)", type="password")
+        key_in = gr.Textbox(label="API 金鑰 (BYOK，留空讀 Space secret)", type="password")
         model_in = gr.Textbox(
             label="模型名稱 (native/router 用)",
             placeholder="router 會自動帶入；native 視端點要求")
         model_dd = gr.Dropdown(
             choices=[], allow_custom_value=True,
-            label="模型 (OpenAI 相容用；先填金鑰再按下列出，也可直接輸入)")
+            label="模型下拉 (列出後選；決策 preset 以模型名稱欄為準)")
         b_models = gr.Button("用目前金鑰列出可用模型")
         models_out = gr.Markdown()
         b_apply = gr.Button("套用並測試連線", variant="primary")
@@ -334,12 +344,12 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
     b_verify.click(do_verify, inputs=[sid],
                    outputs=[verify_out, ledger_df, judge_status])
     b_tamper.click(do_tamper, inputs=[sid],
-                   outputs=[verify_out, ledger_df, verify_out, judge_status])
+                   outputs=[verify_out, ledger_df, judge_status])
     b_reset.click(do_reset, inputs=[sid],
                   outputs=[transcript, ledger_df, verify_out, judge_status])
     preset_in.change(preset_defaults, inputs=[preset_in],
-                     outputs=[url_in, model_in])
-    provider_in.change(provider_url, inputs=[provider_in],
+                     outputs=[url_in, model_in, model_dd, models_out])
+    provider_in.change(provider_url, inputs=[preset_in, provider_in],
                        outputs=[url_in])
     b_models.click(fetch_models,
                    inputs=[preset_in, provider_in, url_in, key_in],

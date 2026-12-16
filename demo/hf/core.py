@@ -93,11 +93,15 @@ _PRESET_ENV_KEYS = {
     "nvidia": ("NVIDIA_API_KEY",),
     "nim": ("NVIDIA_API_KEY",),
     "router": ("VLLM_SR_API_KEY",),
+    "openai": ("OPENAI_API_KEY",),
 }
 _PRESET_SECRET_NAME = {
     "gemini": "GEMINI_API_KEY",
     "nvidia": "NVIDIA_API_KEY",
     "router": "VLLM_SR_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "nim": "NVIDIA_API_KEY",
+    "aistudio": "GEMINI_API_KEY",
 }
 
 
@@ -108,7 +112,12 @@ def resolve_key(preset, key, provider=None, url=None):
     key = (key or "").strip()
     if key:
         return key, "BYOK"
-    names = _PRESET_ENV_KEYS.get(preset) or _PRESET_ENV_KEYS.get(provider)
+    # openai preset 的實際供應商看 provider，provider 對應優先。
+    names = None
+    if preset == "openai" and provider in ("nim", "aistudio"):
+        names = _PRESET_ENV_KEYS.get(provider)
+    if not names:
+        names = _PRESET_ENV_KEYS.get(preset) or _PRESET_ENV_KEYS.get(provider)
     if not names and url:
         if url.rstrip("/").endswith("/v1beta/decisions"):
             names = _PRESET_ENV_KEYS["gemini"]
@@ -146,6 +155,11 @@ def list_models(provider, url, key, preset=None):
     /v1/systemone 直接加 /models 會 404)，依 preset 改走各家
     正確的清單端點；router 無清單端點，回預設模型。"""
     url = (url or "").strip().rstrip("/")
+    if preset == "rules":
+        return False, "內建規則包不需列出模型，直接按套用即可"
+    if preset == "native":
+        return False, ("native 原生協定端點不提供模型清單，"
+                       "模型名稱請直接填在模型名稱欄")
     key, _src = resolve_key(preset, key, provider=provider, url=url)
     if preset == "router":
         return True, ["vllm-sr/d3-ultra"]
@@ -322,15 +336,20 @@ def call_external_judge(cfg, kind, payload):
     """
     url = (cfg.get("url") or "").strip()
     if not url and cfg.get("preset") not in ("gemini", "nvidia"):
-        raise ValueError("endpoint url is empty")
+        raise ValueError("尚未填端點網址：選決策模型 preset 會自動"
+                         "帶入，native/openai 請填完整網址")
+    provider = cfg.get("provider")
     key, key_source = resolve_key(cfg.get("preset"), cfg.get("api_key"),
-                                  url=url)
-    if cfg.get("preset") in _PRESET_SECRET_NAME and not key:
-        labels = {"gemini": "Gemini Decision 2",
-                  "nvidia": "NVIDIA Nemotron 3.5 Decision 8B",
-                  "router": "Decision 3.0 / System One"}
+                                  provider=provider, url=url)
+    labels = {"gemini": "Gemini Decision 2",
+              "nvidia": "NVIDIA Nemotron 3.5 Decision 8B",
+              "router": "Decision 3.0 / System One"}
+    if cfg.get("preset") in labels and not key:
         raise RuntimeError(missing_key_message(
             cfg["preset"], labels[cfg["preset"]]))
+    if (cfg.get("preset") == "openai" and not key
+            and provider in ("openai", "nim", "aistudio")):
+        raise RuntimeError(missing_key_message(provider, "外部裁判"))
     cfg = dict(cfg)
     cfg["api_key"] = key
     cfg["key_source"] = key_source
@@ -363,7 +382,10 @@ def call_external_judge(cfg, kind, payload):
             ensure_ascii=False)
     if not url.endswith("/chat/completions"):
         url = url.rstrip("/") + "/chat/completions"
-    body = {"model": (cfg.get("model") or "").strip() or "default",
+    if not (cfg.get("model") or "").strip():
+        raise ValueError("尚未選模型：先按列出可用模型選一個，"
+                         "或在模型下拉直接輸入模型名")
+    body = {"model": (cfg.get("model") or "").strip(),
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}]}
     data = _post_json(url, body, headers)
@@ -470,7 +492,8 @@ class Session:
         label = labels.get(self.judge_cfg["preset"],
                            "外部端點 (%s)" % self.judge_cfg["preset"])
         _k, src = resolve_key(self.judge_cfg["preset"],
-                              self.judge_cfg.get("api_key"))
+                              self.judge_cfg.get("api_key"),
+                              provider=self.judge_cfg.get("provider"))
         if src != "未設定":
             label += " (金鑰來源：" + src + ")"
         return label

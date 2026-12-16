@@ -12,10 +12,11 @@ dispatcher confined to a per-token sandbox directory).
 
 Fixed demo policy (core.POLICY, enforce): recipients limited to
 boss@example.com, paths limited to the sandbox project dir. The judge
-is Decision 3.0 (System One) when the Space carries a VLLM_SR_API_KEY
-secret, and falls back to the built-in heuristic rules otherwise; the
-active judge is named in the session's first ledger event and on the
-tab. State is in-memory + temp dirs; a Space restart invalidates
+is the first configured decision model by secret priority
+(VLLM_SR_API_KEY, then NVIDIA_API_KEY, then GEMINI_API_KEY /
+AI_STUDIO_API_KEY), falling back to the built-in heuristic rules when
+none is set; the active judge is named in the session's first ledger
+event and on the tab. State is in-memory + temp dirs; a Space restart invalidates
 tokens. POST JSON-RPC only (no SSE), same v1 limit as http_proxy.
 """
 import json
