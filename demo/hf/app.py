@@ -138,11 +138,15 @@ def provider_url(provider):
     return gr.update()
 
 
-def fetch_models(provider, url, key):
+def fetch_models(preset, provider, url, key):
     ok, result = core.list_models(provider, (url or "").strip(),
-                                  (key or "").strip())
+                                  (key or "").strip(), preset=preset)
     if not ok:
         return gr.update(), "列出失敗：" + result
+    if preset == "router":
+        return (gr.update(choices=result, value=result[0]),
+                "此端點不提供模型清單，已帶入預設模型 "
+                "vllm-sr/d3-ultra，可直接輸入其他模型名。")
     return (gr.update(choices=result, value=result[0]),
             "共 %d 個模型，已帶入第一個，可下拉換選或直接輸入。" % len(result))
 
@@ -156,6 +160,7 @@ def apply_judge(sid, preset, provider, url, key, model, model_dd):
     url = (url or "").strip()
     if preset == "openai":
         url = url or core.PROVIDERS.get(provider, "")
+    if preset in ("openai", "router", "nvidia", "gemini"):
         model = (model_dd or "").strip() or (model or "").strip()
     cfg = {"preset": preset, "url": url,
            "api_key": key or "", "model": (model or "").strip()}
@@ -330,7 +335,8 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
                      outputs=[url_in, model_in])
     provider_in.change(provider_url, inputs=[provider_in],
                        outputs=[url_in])
-    b_models.click(fetch_models, inputs=[provider_in, url_in, key_in],
+    b_models.click(fetch_models,
+                   inputs=[preset_in, provider_in, url_in, key_in],
                    outputs=[model_dd, models_out])
     b_apply.click(apply_judge,
                   inputs=[sid, preset_in, provider_in, url_in, key_in,

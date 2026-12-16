@@ -98,26 +98,52 @@ def _get_json(url, headers=None, timeout=20):
         raise RuntimeError("HTTP %d: %s" % (exc.code, body))
 
 
-def list_models(provider, url, key):
+def list_models(provider, url, key, preset=None):
     """用訪客的金鑰向端點要模型清單。回 (True, [ids]) 或 (False, 訊息)。
-    AI Studio 的 OpenAI 相容層沒有 /models, 改走原生清單端點。"""
-    if provider == "aistudio":
+
+    決策模型端點本身沒有 /models 子路徑 (Decisions 與
+    /v1/systemone 直接加 /models 會 404)，依 preset 改走各家
+    正確的清單端點；router 無清單端點，回預設模型。"""
+    url = (url or "").strip().rstrip("/")
+    if preset == "router":
+        return True, ["vllm-sr/d3-ultra"]
+    if preset == "gemini" or provider == "aistudio" \
+            or url.endswith("/v1beta/decisions"):
         try:
             data = _get_json(AISTUDIO_MODELS_URL,
                              headers={"x-goog-api-key": key or ""})
             ids = sorted({(m.get("name") or "").removeprefix("models/")
                           for m in data.get("models", [])} - {""})
-            if ids:
-                return True, ids
-            return False, "端點有回應, 但模型清單是空的"
         except Exception as exc:
             return False, str(exc)
-    base = (url or "").rstrip("/") or PROVIDERS.get(provider, "")
+        if preset == "gemini" or url.endswith("/v1beta/decisions"):
+            front = ["gemini-decision-2", "gemini-decision-1"]
+            ids = front + [i for i in ids if i not in front]
+        if ids:
+            return True, ids
+        return False, "端點有回應, 但模型清單是空的"
+    if preset == "nvidia" or url.endswith("/v1/systemone"):
+        try:
+            headers = {"Authorization": "Bearer " + key} if key else {}
+            data = _get_json(
+                "https://integrate.api.nvidia.com/v1/models",
+                headers=headers)
+            ids = sorted({m.get("id") for m in data.get("data", [])
+                          if m.get("id")})
+        except Exception as exc:
+            return False, str(exc)
+        front = ["nvidia/nemotron-3.5-decision-8b"]
+        ids = front + [i for i in ids if i not in front]
+        return True, ids
+    base = url or PROVIDERS.get(provider, "")
     if not base:
         return False, "先填端點網址"
+    if base.endswith("/chat/completions"):
+        base = base[: -len("/chat/completions")]
+    list_url = base if base.endswith("/models") else base + "/models"
     try:
         headers = {"Authorization": "Bearer " + key} if key else {}
-        data = _get_json(base + "/models", headers=headers)
+        data = _get_json(list_url, headers=headers)
         ids = sorted({m.get("id") for m in data.get("data", [])
                       if m.get("id")})
         if ids:
@@ -125,7 +151,6 @@ def list_models(provider, url, key):
         return False, "端點有回應, 但模型清單是空的"
     except Exception as exc:
         return False, str(exc)
-
 
 def _post_json(url, body, headers, timeout=60):
     req = urllib.request.Request(
