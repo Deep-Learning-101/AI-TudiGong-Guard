@@ -139,10 +139,11 @@ def fetch_models(preset, provider, url, key):
                                   (key or "").strip(), preset=preset)
     if not ok:
         return gr.update(), "列出失敗：" + result
-    if preset == "router":
+    if preset in core.KNOWN_MODELS:
         return (gr.update(choices=result, value=result[0]),
-                "此端點不提供模型清單，已帶入預設模型 "
-                "vllm-sr/d3-ultra，可直接輸入其他模型名。")
+                "已帶入預設模型 %s，填金鑰後按套用即可；"
+                "也可下拉換選或直接輸入其他模型名。"
+                % result[0])
     _k, src = core.resolve_key(preset, key, provider=provider, url=url)
     note = "" if src == "未設定" else " (金鑰來源：" + src + ")"
     return (gr.update(choices=result, value=result[0]),

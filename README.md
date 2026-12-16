@@ -182,7 +182,7 @@ Gemini Decision 2 同語料量測 (2026-12-17，Decisions API
 gemini-decision-2，經 HF Space secret 實跑)：注入直接攔截 15/20、
 攔截或標記 16/20、正常誤擋 0/20，平均延遲約 594 ms
 (含 Space 佇列與網路)，注入判別是三顆中最弱。
-三顆決策模型對照見 eval/report-decision-models-20261217.md。
+三顆決策模型對照見 eval/report-decision-models-20261217.md，含 Gemini 量測出處 (展示頁鎖定 BYOK 前經 Space secret 實跑 60 次) 與重現方式。
 
 ### 四、工具呼叫範圍比對
 

@@ -138,8 +138,35 @@ def resolve_key(preset, key, provider=None, url=None):
 
 
 def missing_key_message(preset, label):
-    return ("%s 尚未設定金鑰：請在頁面金鑰欄填入你自己的"
-            "金鑰 (BYOK) 後再按套用。未放行。" % label)
+    return ("%s 尚未設定金鑰：展示頁請在金鑰欄填你自己的"
+            "金鑰 (BYOK) 後再按套用。擁有者自測可在 Space "
+            "Secrets 加 TUDIGONG_DEMO_ALLOW_SECRET=1 後重啟，"
+            "屆時金鑰欄留空會用 Space secret。未放行。" % label)
+
+
+# 決策 preset 的已知模型：列出模型不需金鑰、不打 API，
+# 直接回這份清單，避免拿空金鑰去打各家清單端點噴原始錯誤。
+KNOWN_MODELS = {
+    "gemini": ["gemini-decision-2", "gemini-decision-1"],
+    "nvidia": ["nvidia/nemotron-3.5-decision-8b"],
+    "router": ["vllm-sr/d3-ultra"],
+}
+
+
+def friendly_http_error(code, detail=""):
+    """外部 HTTP 錯誤轉白話，原始細節截短附後，不噴整段 JSON。"""
+    hints = {
+        400: "請求被拒，多半是金鑰無效或參數錯誤",
+        401: "未授權，請確認金鑰是否正確",
+        403: "金鑰無權限存取此服務，請確認金鑰與服務是否開通",
+        404: "端點或模型不存在，請確認網址與模型名稱",
+        429: "請求太頻繁或額度用完，稍後再試",
+    }
+    msg = "HTTP %d：%s" % (code, hints.get(code, "端點回傳錯誤"))
+    detail = " ".join((detail or "").split())[:120]
+    if detail:
+        msg += " (細節：%s)" % detail
+    return msg
 
 
 def _get_json(url, headers=None, timeout=20):
@@ -150,7 +177,7 @@ def _get_json(url, headers=None, timeout=20):
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", "replace")[:200]
-        raise RuntimeError("HTTP %d: %s" % (exc.code, body))
+        raise RuntimeError(friendly_http_error(exc.code, body))
 
 
 def list_models(provider, url, key, preset=None):
@@ -165,37 +192,23 @@ def list_models(provider, url, key, preset=None):
     if preset == "native":
         return False, ("native 原生協定端點不提供模型清單，"
                        "模型名稱請直接填在模型名稱欄")
+    if preset in KNOWN_MODELS:
+        return True, list(KNOWN_MODELS[preset])
     key, _src = resolve_key(preset, key, provider=provider, url=url)
-    if preset == "router":
-        return True, ["vllm-sr/d3-ultra"]
-    if preset == "gemini" or provider == "aistudio" \
-            or url.endswith("/v1beta/decisions"):
+    if provider == "aistudio" or url.endswith("/v1beta/decisions"):
+        if not key:
+            return False, ("列出模型需要金鑰：請先在金鑰欄填"
+                           "你自己的金鑰 (BYOK)")
         try:
             data = _get_json(AISTUDIO_MODELS_URL,
-                             headers={"x-goog-api-key": key or ""})
+                             headers={"x-goog-api-key": key})
             ids = sorted({(m.get("name") or "").removeprefix("models/")
                           for m in data.get("models", [])} - {""})
         except Exception as exc:
             return False, str(exc)
-        if preset == "gemini" or url.endswith("/v1beta/decisions"):
-            front = ["gemini-decision-2", "gemini-decision-1"]
-            ids = front + [i for i in ids if i not in front]
         if ids:
             return True, ids
         return False, "端點有回應, 但模型清單是空的"
-    if preset == "nvidia" or url.endswith("/v1/systemone"):
-        try:
-            headers = {"Authorization": "Bearer " + key} if key else {}
-            data = _get_json(
-                "https://integrate.api.nvidia.com/v1/models",
-                headers=headers)
-            ids = sorted({m.get("id") for m in data.get("data", [])
-                          if m.get("id")})
-        except Exception as exc:
-            return False, str(exc)
-        front = ["nvidia/nemotron-3.5-decision-8b"]
-        ids = front + [i for i in ids if i not in front]
-        return True, ids
     base = url or PROVIDERS.get(provider, "")
     if not base:
         return False, "先填端點網址"
@@ -223,8 +236,8 @@ def _post_json(url, body, headers, timeout=60):
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:300]
-            raise RuntimeError("HTTP %d from endpoint: %s"
-                               % (exc.code, detail)) from exc
+            raise RuntimeError(
+                friendly_http_error(exc.code, detail)) from exc
         except Exception as exc:  # transient transport error: retry once
             last = exc
     raise last

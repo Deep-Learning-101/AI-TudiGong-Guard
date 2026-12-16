@@ -79,8 +79,18 @@ check("rules 列出回說明", core.list_models("openai", "", "", preset="rules"
 check("native 列出回說明", core.list_models("openai", "https://x.example/judge", "", preset="native")[0] is False)
 os.environ["GEMINI_API_KEY"] = "fake-gemini"
 ok, res = core.list_models("openai", CASES[0][1], "", preset="gemini")
-check("gemini 列出用 secret 打 /v1beta/models (400 非 404)",
-      (not ok and "404" not in res) or ok, str(res)[:80].replace("\n", " "))
+check("gemini 無金鑰列出回已知清單不打 API",
+      ok and res == ["gemini-decision-2", "gemini-decision-1"], str(res))
+ok, res = core.list_models("openai", CASES[1][1], "", preset="nvidia")
+check("nvidia 無金鑰列出回已知清單不打 API",
+      ok and res == ["nvidia/nemotron-3.5-decision-8b"], str(res))
+msg = core.missing_key_message("gemini", "Gemini Decision 2")
+check("無金鑰套用訊息白話含 BYOK 與擁有者開關",
+      "BYOK" in msg and "TUDIGONG_DEMO_ALLOW_SECRET=1" in msg, msg)
+check("403 轉白話不噴原始 JSON",
+      "金鑰無權限" in core.friendly_http_error(
+          403, '{"error": {"code": 403, "message": "Permission denied"}}')
+      and len(core.friendly_http_error(403, "x" * 500)) < 220)
 ok, res = core.list_models("openai", CASES[2][1], "", preset="router")
 check("router 列出回預設模型", ok and res == ["vllm-sr/d3-ultra"])
 
