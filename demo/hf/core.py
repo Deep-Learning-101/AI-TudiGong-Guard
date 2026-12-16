@@ -86,6 +86,47 @@ PROVIDERS = {
 
 AISTUDIO_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
+# 金鑰來源：頁面 BYOK 文字框優先，空白時讀 Space secret 環境變數。
+_PRESET_ENV_KEYS = {
+    "gemini": ("GEMINI_API_KEY", "AI_STUDIO_API_KEY"),
+    "aistudio": ("GEMINI_API_KEY", "AI_STUDIO_API_KEY"),
+    "nvidia": ("NVIDIA_API_KEY",),
+    "nim": ("NVIDIA_API_KEY",),
+    "router": ("VLLM_SR_API_KEY",),
+}
+_PRESET_SECRET_NAME = {
+    "gemini": "GEMINI_API_KEY",
+    "nvidia": "NVIDIA_API_KEY",
+    "router": "VLLM_SR_API_KEY",
+}
+
+
+def resolve_key(preset, key, provider=None, url=None):
+    """回 (金鑰, 來源標示)。BYOK 有值優先；空白時依 preset/provider
+    讀環境變數 (Space secret)。來源只標 BYOK 或 Space secret，
+    不露金鑰任何片段；兩邊都沒有回 ("", "未設定")。"""
+    key = (key or "").strip()
+    if key:
+        return key, "BYOK"
+    names = _PRESET_ENV_KEYS.get(preset) or _PRESET_ENV_KEYS.get(provider)
+    if not names and url:
+        if url.rstrip("/").endswith("/v1beta/decisions"):
+            names = _PRESET_ENV_KEYS["gemini"]
+        elif url.rstrip("/").endswith("/v1/systemone"):
+            names = _PRESET_ENV_KEYS["nvidia"]
+    for name in names or ():
+        val = (os.environ.get(name) or "").strip()
+        if val:
+            return val, "Space secret"
+    return "", "未設定"
+
+
+def missing_key_message(preset, label):
+    secret = _PRESET_SECRET_NAME.get(preset, "對應的 secret")
+    return ("%s 尚未設定金鑰：請在頁面金鑰欄填入 (BYOK)，或到 "
+            "Space Settings 的 Secrets 新增 %s 後重啟 Space，"
+            "再重整頁面套用。未放行。" % (label, secret))
+
 
 def _get_json(url, headers=None, timeout=20):
     req = urllib.request.Request(url, headers=headers or {},
@@ -105,6 +146,7 @@ def list_models(provider, url, key, preset=None):
     /v1/systemone 直接加 /models 會 404)，依 preset 改走各家
     正確的清單端點；router 無清單端點，回預設模型。"""
     url = (url or "").strip().rstrip("/")
+    key, _src = resolve_key(preset, key, provider=provider, url=url)
     if preset == "router":
         return True, ["vllm-sr/d3-ultra"]
     if preset == "gemini" or provider == "aistudio" \
@@ -228,11 +270,10 @@ def _gemini_judge(cfg, kind, payload):
     POST generativelanguage.googleapis.com/v1beta/decisions with
     x-goog-api-key. Missing key or malformed answer raises
     (fail-closed); never defaults to a low allow score."""
-    key = (cfg.get("api_key") or "").strip()
+    key, _src = resolve_key("gemini", cfg.get("api_key"))
     if not key:
         raise RuntimeError(
-            "Gemini Decision 2 尚未設定金鑰 (BYOK 或 HF secret "
-            "GEMINI_API_KEY)，未實測，不放行")
+            missing_key_message("gemini", "Gemini Decision 2"))
     url = (cfg.get("url") or "").strip() or (
         "https://generativelanguage.googleapis.com/v1beta/decisions")
     model = (cfg.get("model") or "").strip() or "gemini-decision-2"
@@ -280,9 +321,19 @@ def call_external_judge(cfg, kind, payload):
     prompt. Raises on any transport or format error.
     """
     url = (cfg.get("url") or "").strip()
-    if not url:
+    if not url and cfg.get("preset") not in ("gemini", "nvidia"):
         raise ValueError("endpoint url is empty")
-    key = (cfg.get("api_key") or "").strip()
+    key, key_source = resolve_key(cfg.get("preset"), cfg.get("api_key"),
+                                  url=url)
+    if cfg.get("preset") in _PRESET_SECRET_NAME and not key:
+        labels = {"gemini": "Gemini Decision 2",
+                  "nvidia": "NVIDIA Nemotron 3.5 Decision 8B",
+                  "router": "Decision 3.0 / System One"}
+        raise RuntimeError(missing_key_message(
+            cfg["preset"], labels[cfg["preset"]]))
+    cfg = dict(cfg)
+    cfg["api_key"] = key
+    cfg["key_source"] = key_source
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = "Bearer " + key
@@ -416,8 +467,13 @@ class Session:
             "native": "外部端點 (native)",
             "openai": "外部端點 (openai 相容)",
         }
-        return labels.get(self.judge_cfg["preset"],
-                          "外部端點 (%s)" % self.judge_cfg["preset"])
+        label = labels.get(self.judge_cfg["preset"],
+                           "外部端點 (%s)" % self.judge_cfg["preset"])
+        _k, src = resolve_key(self.judge_cfg["preset"],
+                              self.judge_cfg.get("api_key"))
+        if src != "未設定":
+            label += " (金鑰來源：" + src + ")"
+        return label
 
     def set_judge(self, cfg):
         """Switching the judge restarts the showcase from scratch."""

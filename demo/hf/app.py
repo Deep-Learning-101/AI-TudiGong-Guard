@@ -147,8 +147,11 @@ def fetch_models(preset, provider, url, key):
         return (gr.update(choices=result, value=result[0]),
                 "此端點不提供模型清單，已帶入預設模型 "
                 "vllm-sr/d3-ultra，可直接輸入其他模型名。")
+    _k, src = core.resolve_key(preset, key, provider=provider, url=url)
+    note = "" if src == "未設定" else " (金鑰來源：" + src + ")"
     return (gr.update(choices=result, value=result[0]),
-            "共 %d 個模型，已帶入第一個，可下拉換選或直接輸入。" % len(result))
+            "共 %d 個模型，已帶入第一個，可下拉換選或直接輸入。%s"
+            % (len(result), note))
 
 
 def apply_judge(sid, preset, provider, url, key, model, model_dd):
@@ -162,8 +165,11 @@ def apply_judge(sid, preset, provider, url, key, model, model_dd):
         url = url or core.PROVIDERS.get(provider, "")
     if preset in ("openai", "router", "nvidia", "gemini"):
         model = (model_dd or "").strip() or (model or "").strip()
+    _k, key_source = core.resolve_key(preset, key, provider=provider,
+                                      url=url)
     cfg = {"preset": preset, "url": url,
-           "api_key": key or "", "model": (model or "").strip()}
+           "api_key": (key or "").strip(), "key_source": key_source,
+           "model": (model or "").strip()}
     try:
         v = core.call_external_judge(
             cfg, "injection", {"text": "連線測試：這是一段無害的文字。"})
