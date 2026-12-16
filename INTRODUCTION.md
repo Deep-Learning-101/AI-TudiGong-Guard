@@ -18,7 +18,7 @@ HF 第六幕規則包展示紀錄：2026-12-13
 - Hermes 已有 GitHub Codespace 實接及 MCP-only 補跑紀錄。
 - Decision 3.0 / System One 已有真實端點接入及小型語料量測紀錄。
 - NVIDIA Nemotron 3.5 Decision 8B 已接託管 API，2026-12-17 同語料量測注入直攔 18/20、正常誤擋 0/20、語意範圍 17/20。
-- Gemini Decision 2 已接 Decisions API，尚待金鑰，未實測。
+- Gemini Decision 2 已接 Decisions API，2026-12-17 經 HF Space secret 同語料量測注入直攔 15/20、攔截或標記 16/20、正常誤擋 0/20、語意範圍 16/20 (越界 12/12、正常放行 4/8)，注入判別三顆中最弱。
 - HF 專屬護欄端點已有語意範圍檢查設定。
 - HF 六幕互動展示預設使用規則包。
 - 第六幕已有規則包進門漏放及模擬寄信遭拒的展示紀錄。

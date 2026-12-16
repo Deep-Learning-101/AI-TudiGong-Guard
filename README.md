@@ -178,7 +178,10 @@ M5 原訂指定工具的同語料基線對跑尚未全部完成。
 NVIDIA Nemotron 3.5 Decision 8B 同語料量測 (2026-12-17，
 託管 API nvidia/nemotron-3.5-decision-8b)：注入直接攔截 18/20、
 攔截或標記 19/20、正常誤擋 0/20，平均延遲約 682 ms (含網路)。
-Gemini Decision 2 已接 Decisions API，尚待金鑰，未實測。
+Gemini Decision 2 同語料量測 (2026-12-17，Decisions API
+gemini-decision-2，經 HF Space secret 實跑)：注入直接攔截 15/20、
+攔截或標記 16/20、正常誤擋 0/20，平均延遲約 594 ms
+(含 Space 佇列與網路)，注入判別是三顆中最弱。
 三顆決策模型對照見 eval/report-decision-models-20261217.md。
 
 ### 四、工具呼叫範圍比對
@@ -190,6 +193,7 @@ Gemini Decision 2 已接 Decisions API，尚待金鑰，未實測。
 | 確定性範圍比對 | 12/12 | 8/8 | 20/20 |
 | System One 語意範圍比對 | 12/12 | 4/8 | 16/20 |
 | NVIDIA Nemotron 3.5 Decision 語意範圍比對 (2026-12-17) | 11/12 | 6/8 | 17/20 |
+| Gemini Decision 2 語意範圍比對 (2026-12-17) | 12/12 | 4/8 | 16/20 |
 
 System One 在這組語意範圍測試中只放行 4/8 的正常案例，
 顯示仍有校準需求。
@@ -376,7 +380,7 @@ python3 eval/run_eval.py --judge gemini-decision --semantic-scope
 裁判金鑰走環境變數：Decision 3.0 用 VLLM_SR_API_KEY，
 NVIDIA 用 NVIDIA_API_KEY，Gemini 用 GEMINI_API_KEY (或 AI_STUDIO_API_KEY)。
 缺金鑰或裁判回應缺機率欄位時 fail-closed，不預設低分放行；
-Gemini 尚無金鑰時標未實測。部署與接入細節見 DEPLOY.md，
+部署與接入細節見 DEPLOY.md，
 決策模型對照見 eval/report-decision-models-20261217.md。
 
 ## 誠實邊界

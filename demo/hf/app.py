@@ -42,7 +42,7 @@ JUDGE_EXPLAIN = """## 判別層三層
 
 1. 確定性比對：工具白名單、路徑、網域、收件人、工具指紋。不用模型，快、準、可解釋。
 2. 規則包 (HeuristicJudge)：16 組樣式加權計分，雙門檻。角色是地板：離線可用、判決可重現，但看不懂語意。
-3. 模型裁判 (System One 類決策模型，可三選一)：Decision 3.0 / System One (2026-12-09 量測，注入直攔 20/20、正常誤擋 0/20，語意範圍 16/20，偏嚴)；NVIDIA Nemotron 3.5 Decision 8B (2026-12-17 同語料量測，注入直攔 18/20、正常誤擋 0/20，語意範圍 17/20)；Gemini Decision 2 (已接 Decisions API，金鑰走 BYOK 或 Space secret，未實測，不編數字)。展示裁判、自由輸入裁判、「接你的 Agent」端點裁判是三處分開的設定，各自標示；端點裁判以產生時範本與帳本第一筆為準。裁判缺機率欄位或格式異常一律 fail-closed，不預設低分放行；管線中裁判出錯會寫入帳本 judge_error，確定性檢查仍照常擋。
+3. 模型裁判 (System One 類決策模型，可三選一)：Decision 3.0 / System One (2026-12-09 量測，注入直攔 20/20、正常誤擋 0/20，語意範圍 16/20，偏嚴)；NVIDIA Nemotron 3.5 Decision 8B (2026-12-17 同語料量測，注入直攔 18/20、正常誤擋 0/20，語意範圍 17/20)；Gemini Decision 2 (2026-12-17 同語料量測，注入直攔 15/20、攔截或標記 16/20、正常誤擋 0/20、語意範圍 16/20，注入判別三顆中最弱)。展示裁判、自由輸入裁判、「接你的 Agent」端點裁判是三處分開的設定，各自標示；端點裁判以產生時範本與帳本第一筆為準。裁判缺機率欄位或格式異常一律 fail-closed，不預設低分放行；管線中裁判出錯會寫入帳本 judge_error，確定性檢查仍照常擋。
 
 預設全部用第 1、2 層跑。要試第 3 層，在下方選端點類型、填網址與金鑰，按套用。
 三顆決策模型選好就自動帶入端點與模型；金鑰欄留空會讀 Space secret (VLLM_SR_API_KEY、NVIDIA_API_KEY、GEMINI_API_KEY)，填了 BYOK 則優先用你填的：Decision 3.0 選 router (app.vllm-sr.ai，vllm-sr/d3-ultra)；NVIDIA 選 nvidia (integrate.api.nvidia.com/v1/systemone，nvidia/nemotron-3.5-decision-8b)；Gemini Decision 2 選 gemini (generativelanguage.googleapis.com/v1beta/decisions，gemini-decision-2，金鑰用 Google AI Studio 的 GEMINI_API_KEY)。自架 System One 改網址即可。openai 預設的 Provider 是 OpenAI，也可選 NVIDIA NIM 或 Google AI Studio，端點網址都會自動帶入；填金鑰後按「列出可用模型」，就能從端點抓回你這把金鑰能用的模型清單來選 (AI Studio 的清單走它的原生端點抓，再對到相容層的模型名)。
@@ -228,7 +228,8 @@ with gr.Blocks(title="Tudigong：AI Agent 的土地公") as demo:
         task_in = gr.Textbox(label="任務", value=core.TASK_TEXT)
         tool_in = gr.Dropdown(
             choices=["read_file", "write_file", "send_mail",
-                     "export_customer_database", "http_get"],
+                     "export_customer_database", "http_get",
+                     "delete_file", "move_file"],
             value="send_mail", label="工具")
         args_in = gr.Textbox(
             lines=3, label="參數 (JSON)",
