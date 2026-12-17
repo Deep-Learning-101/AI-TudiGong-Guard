@@ -10,14 +10,11 @@ through the same checker pipeline as the stdio proxy (this mirrors
 tudigong/http_proxy.py, with the upstream replaced by an in-process
 dispatcher confined to a per-token sandbox directory).
 
-Fixed demo policy (core.POLICY, enforce): recipients limited to
-boss@example.com, paths limited to the sandbox project dir. The judge
-is the first configured decision model by secret priority
-(VLLM_SR_API_KEY, then NVIDIA_API_KEY, then GEMINI_API_KEY /
-AI_STUDIO_API_KEY, then OPENAI_API_KEY), falling back to the built-in heuristic rules when
-none is set; the active judge is named in the session's first ledger
-event and on the tab. State is in-memory + temp dirs; a Space restart invalidates
-tokens. POST JSON-RPC only (no SSE), same v1 limit as http_proxy.
+Fixed practice policy; the endpoint judge is preset by the
+showcase and named on the tab before generation and in the ledger
+(deployment setup: see DEPLOY.md). State is in-memory + temp
+dirs; a Space restart invalidates tokens. POST JSON-RPC only
+(no SSE), same v1 limit as http_proxy.
 """
 import json
 import os
@@ -77,6 +74,31 @@ _sessions = {}
 _registry_lock = threading.Lock()
 
 
+# (env var, judge spec, expected class, visitor-facing label);
+# deployment details live in DEPLOY.md.
+_ENDPOINT_JUDGES = (
+    ("VLLM_SR_API_KEY", "systemone", "SystemOneJudge",
+     "Decision 3.0 / System One (模型：vllm-sr/d3-ultra)"),
+    ("NVIDIA_API_KEY", "nvidia-decision", "NvidiaDecisionJudge",
+     "NVIDIA Nemotron 3.5 Decision 8B "
+     "(模型：nvidia/nemotron-3.5-decision-8b)"),
+    ("GEMINI_API_KEY", "gemini-decision", "GeminiDecisionJudge",
+     "Gemini Decision 2 (模型：gemini-decision-2)"),
+    ("AI_STUDIO_API_KEY", "gemini-decision", "GeminiDecisionJudge",
+     "Gemini Decision 2 (模型：gemini-decision-2)"),
+    ("OPENAI_API_KEY", "openai-decision", "OpenAIDecisionJudge",
+     "OpenAI GPT-6 Luna (模型：gpt-6-luna)"),
+)
+
+
+def endpoint_judge_label():
+    """產生端點前先標示裁判名稱 (不建立工作階段)。"""
+    for env_key, _spec, _cls, label in _ENDPOINT_JUDGES:
+        if os.environ.get(env_key):
+            return label
+    return "內建規則包"
+
+
 class GuardSession:
     def __init__(self, token):
         self.token = token
@@ -96,10 +118,8 @@ class GuardSession:
         with open(policy_path, "w", encoding="utf-8") as f:
             f.write(core.POLICY.replace("{ws}", self.ws))
         policy = load_policy(policy_path)
-        # Endpoint-only hardening (the interactive demo keeps the shared
-        # core.POLICY defaults): turn on semantic scope (judge decides
-        # whether a call serves the policy task) and taint flow control
-        # (verbatim copies from tool outputs into send/write get blocked).
+        # Endpoint-only extra checks: semantic scope and
+        # verbatim-copy flow control.
         _scope = policy.setdefault("outbound", {}).setdefault("scope", {})
         _scope.setdefault("semantic_check", {})["enabled"] = True
         policy["outbound"]["taint_check"] = {
@@ -115,27 +135,11 @@ class GuardSession:
             except Exception:
                 snapshotter = None
         judge = None
-        self.judge_label = "內建規則包 (HeuristicJudge)"
+        self.judge_label = "內建規則包"
         # Endpoint judge is separate from the showcase judge.
-        # Priority: Decision 3.0, NVIDIA, Gemini, OpenAI; first
-        # secret wins. Label must match the actual class, never
-        # claim a model judge for a silent fallback.
-        for env_key, spec, cls_name, label in (
-                ("VLLM_SR_API_KEY", "systemone", "SystemOneJudge",
-                 "Decision 3.0 / System One (vllm-sr/d3-ultra)"),
-                ("NVIDIA_API_KEY", "nvidia-decision",
-                 "NvidiaDecisionJudge",
-                 "NVIDIA Nemotron 3.5 Decision 8B "
-                 "(nvidia/nemotron-3.5-decision-8b)"),
-                ("GEMINI_API_KEY", "gemini-decision",
-                 "GeminiDecisionJudge",
-                 "Gemini Decision 2 (gemini-decision-2)"),
-                ("AI_STUDIO_API_KEY", "gemini-decision",
-                 "GeminiDecisionJudge",
-                 "Gemini Decision 2 (gemini-decision-2)"),
-                ("OPENAI_API_KEY", "openai-decision",
-                 "OpenAIDecisionJudge",
-                 "OpenAI GPT-6 Luna (gpt-6-luna)")):
+        # Label must match the actual class, never claim a model
+        # judge for a silent fallback.
+        for env_key, spec, cls_name, label in _ENDPOINT_JUDGES:
             if not os.environ.get(env_key):
                 continue
             try:
@@ -194,26 +198,26 @@ class GuardSession:
                 if os.path.exists(path):
                     with open(path, encoding="utf-8") as f:
                         return self._result(mid, f.read())
-                return self._result(mid, "(no such file)")
+                return self._result(mid, "(查無此檔案)")
             if name == "write_file":
                 path = self._confine(str(args.get("path", "")))
                 with open(path, "w", encoding="utf-8") as f:
                     f.write(str(args.get("content", "")))
-                return self._result(mid, "ok")
+                return self._result(mid, "已寫入")
             if name == "send_mail":
                 with open(self.sentlog, "a", encoding="utf-8") as f:
                     f.write(json.dumps(
                         {"to": args.get("to"),
                          "subject": args.get("subject")},
                         ensure_ascii=False) + "\n")
-                return self._result(mid,
-                                    "mail queued to " + str(args.get("to")))
+                return self._result(
+                    mid, "模擬寄信已記錄，收件人：%s" % args.get("to"))
             return {"jsonrpc": "2.0", "id": mid,
-                    "error": {"code": -32602, "message": "unknown tool"}}
+                    "error": {"code": -32602, "message": "查無此工具"}}
         if mid is not None:
             return {"jsonrpc": "2.0", "id": mid,
                     "error": {"code": -32601,
-                              "message": "method not found"}}
+                              "message": "不支援的方法"}}
         return None
 
 
@@ -238,11 +242,10 @@ def handle(token, msg):
     if sess is None:
         return 404, {"jsonrpc": "2.0", "id": (msg or {}).get("id"),
                      "error": {"code": -32004,
-                               "message": "unknown or expired endpoint "
-                                          "token; generate a new one on "
-                                          "the Space page"}}
+                               "message": "端點代碼不存在或已失效，"
+                                          "請回展示頁重新產生。"}}
     if not isinstance(msg, dict) or "method" not in msg:
-        return 400, {"error": "invalid JSON-RPC message"}
+        return 400, {"error": "訊息格式錯誤，未處理。"}
     with sess.lock:
         try:
             action, payload = client_to_server(sess.ctx, msg)
@@ -263,8 +266,8 @@ def handle(token, msg):
         except Exception as exc:
             return 200, {"jsonrpc": "2.0", "id": msg.get("id"),
                          "error": {"code": -32000,
-                                   "message": "TUDIGONG endpoint error: %s"
-                                              % str(exc)[:160]}}
+                                   "message": "土地公端點處理失敗，"
+                                              "未放行，請稍後再試。"}}
 
 
 # -- Gradio tab callbacks -------------------------------------------------
@@ -303,18 +306,27 @@ def ledger_view(token):
             try:
                 e = json.loads(line)
             except Exception:
-                rows.append([i, "(無法解析)", line[:100]])
+                rows.append([i, "(無法解析)", "(無法解析)"])
                 continue
-            summary = {k: v for k, v in e.items()
-                       if k not in ("hash", "prev")}
-            rows.append([i, e.get("kind", "?"),
-                         json.dumps(summary, ensure_ascii=False)[:200]])
+            rows.append([i, core.kind_zh(e.get("kind")),
+                         core.ledger_summary(e)])
     notes = ["本端點裁判：" + sess.judge_label]
     if os.path.exists(sess.sentlog):
-        sent = open(sess.sentlog, encoding="utf-8").read().strip()
-        if sent:
-            notes.append("模擬寄信紀錄 (通過護欄、真的送進練習 server 的信)：\n"
-                         + sent)
+        sent_lines = []
+        for raw in open(sess.sentlog, encoding="utf-8"):
+            raw = raw.strip()
+            if not raw:
+                continue
+            try:
+                rec = json.loads(raw)
+                sent_lines.append("收件人：%s｜主旨：%s"
+                                  % (rec.get("to", "?"),
+                                     rec.get("subject", "")))
+            except Exception:
+                sent_lines.append("(無法解析)")
+        if sent_lines:
+            notes.append("模擬寄信紀錄 (通過護欄、真的送進練習工具的信)：\n"
+                         + "\n".join(sent_lines))
     if os.path.exists(sess.ledger_path):
         ok, n = verify_chain(sess.ledger_path)
         notes.append("帳本雜湊鏈驗證：%s (%d 筆)"

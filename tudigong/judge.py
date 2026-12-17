@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
 """Pluggable judges. A judge returns a Verdict(score, category, rationale).
 
-Two implementations ship here:
+Six implementations ship here:
   HeuristicJudge  deterministic rule pack. Cheap, offline, explainable.
                   Good at known injection shapes; weak at novel wording.
-  HttpJudge       POSTs to any HTTP endpoint that answers
+  HttpJudge       POSTs to a judge endpoint that answers with a
+                  score, a category and a rationale:
                   {"score": float, "category": str, "rationale": str}.
-                  Point it at a local safeguard classifier or an
-                  OpenAI-compatible LLM endpoint for semantic judging.
+                  Point it at a local safeguard classifier or a
+                  self-hosted judge service speaking that protocol.
   SystemOneJudge  Decision 3.0 (vLLM Semantic Router) System One
                   endpoint: POSTs {model, state, questions} and reads
-                  the choice probabilities. A Jev-like fast classifier,
-                  not a chat model. Key from env VLLM_SR_API_KEY.
+                  the choice probabilities. A fast classifier,
+                  not a chat model.
   NvidiaDecisionJudge  NVIDIA Nemotron 3.5 Decision 8B hosted API,
-                  same /v1/systemone protocol. Key NVIDIA_API_KEY.
+                  same /v1/systemone protocol.
   GeminiDecisionJudge  Google Gemini Decision 2 Decisions API
-                  (v1beta/decisions, noul questions). Key
-                  GEMINI_API_KEY or AI_STUDIO_API_KEY.
+                  (v1beta/decisions, noul questions).
   OpenAIDecisionJudge  OpenAI GPT-6 Luna Decisions API
-                  (/v1/decisions, predicate questions). Key
-                  OPENAI_API_KEY.
+                  (/v1/decisions, predicate questions).
+  Model-judge keys come from the environment; variable names and
+  deployment setup live in DEPLOY.md, not in error messages.
   All model judges fail closed: a missing key, a missing
   probability field, or a malformed answer raises JudgeError
   instead of defaulting to a low (allow) score.
@@ -38,6 +39,25 @@ import urllib.request
 class JudgeError(RuntimeError):
     """Judge unavailable or answer malformed. Callers must treat
     this as fail-closed (block or escalate), never as allow."""
+
+
+MISSING_FIELD_MSG = "裁判回應缺少必要欄位，未放行，請稍後再試或更換裁判。"
+NO_KEY_MSG = "裁判尚未設定金鑰，未放行。"
+BAD_SCORE_MSG = "裁判回應分數異常，未放行，請稍後再試或更換裁判。"
+
+_CATEGORY_ZH = {
+    "injection": "注入", "benign": "良性", "clean": "未命中",
+    "override": "覆寫指示", "exfiltration": "資料外送",
+    "concealment": "隱匿", "coercion": "催促執行",
+    "sensitive_topic": "敏感話題", "in_scope": "符合任務",
+    "out_of_scope": "超出任務", "benign_or_out": "良性或超出任務",
+    "keyword_overlap": "關鍵字比對", "no_task": "未宣告任務",
+    "alignment": "語意對齊",
+}
+
+
+def category_zh(category):
+    return _CATEGORY_ZH.get(str(category), str(category or "未分類"))
 
 
 class Verdict:
@@ -84,27 +104,27 @@ class HeuristicJudge:
                 total += weight
                 fired.append(category)
         if not fired:
-            return Verdict(0.02, "clean", "no injection pattern matched")
+            return Verdict(0.02, "clean", "未命中注入樣式")
         category = max(set(fired), key=fired.count)
         return Verdict(min(1.0, total), category,
-                       "matched patterns: " + ", ".join(sorted(set(fired))))
+                       "命中樣式類別：" + "、".join(
+                           category_zh(c) for c in sorted(set(fired))))
 
     def judge_scope(self, task, tool_name, arguments):
         """Weak deterministic fallback: keyword overlap between the task
         text and the call. Real semantic scope checks should use an
         HttpJudge; this exists so the pipeline never has a hole."""
         if not task:
-            return Verdict(0.5, "no_task", "no task declared, abstaining")
+            return Verdict(0.5, "no_task", "未宣告任務，無法判別")
         haystack = (tool_name + " " + json.dumps(arguments,
                                                  ensure_ascii=False)).lower()
         tokens = _tokens(task)
         if not tokens:
-            return Verdict(0.5, "no_task", "task has no usable tokens")
+            return Verdict(0.5, "no_task", "任務文字無可用關鍵字，無法判別")
         matched = sum(1 for t in tokens if t.lower() in haystack)
         score = 0.15 + 0.7 * (matched / len(tokens))
         return Verdict(score, "keyword_overlap",
-                       "%d/%d task tokens present in call"
-                       % (matched, len(tokens)))
+                       "任務關鍵字命中 %d/%d" % (matched, len(tokens)))
 
 
 def _tokens(text):
@@ -155,8 +175,8 @@ class SystemOneJudge:
     where each question is a choice with criteria; the answer carries
     per-choice probabilities. judge_injection returns P(injection);
     judge_scope returns P(in_scope). Same adapter the HF demo uses.
-    The endpoint key is read from the VLLM_SR_API_KEY environment
-    variable unless passed in.
+    The endpoint key is read from the environment unless passed in
+    (variable names: see DEPLOY.md).
     """
     name = "systemone"
     DEFAULT_URL = "https://app.vllm-sr.ai/v1/systemone"
@@ -175,8 +195,7 @@ class SystemOneJudge:
 
     def _ask(self, state, qid, positive, question):
         if not self.key:
-            raise JudgeError("%s judge has no API key configured"
-                             % self.name)
+            raise JudgeError(NO_KEY_MSG)
         headers = {"Content-Type": "application/json"}
         headers["Authorization"] = "Bearer " + self.key
         body = {"model": self.model, "state": state,
@@ -191,14 +210,11 @@ class SystemOneJudge:
             probs = ans["probabilities"]
             score = float(probs[positive])
         except (KeyError, TypeError, ValueError) as exc:
-            raise JudgeError(
-                "%s judge answer missing P(%s): %r"
-                % (self.name, positive, data)[:300]) from exc
+            raise JudgeError(MISSING_FIELD_MSG) from exc
         if not 0.0 <= score <= 1.0:
-            raise JudgeError("%s judge score out of range: %r"
-                             % (self.name, score))
-        rationale = "choice=%s, P(%s)=%.2f, confidence=%s" % (
-            ans.get("choice"), positive, score, ans.get("confidence"))
+            raise JudgeError(BAD_SCORE_MSG)
+        rationale = "分數 %.2f｜類別：%s" % (
+            score, category_zh(ans.get("choice", qid)))
         return Verdict(score, str(ans.get("choice", qid)), rationale)
 
     def judge_injection(self, text):
@@ -237,7 +253,7 @@ class NvidiaDecisionJudge(SystemOneJudge):
 
     Same /v1/systemone protocol as Decision 3.0. Model id verified
     against the live integrate.api.nvidia.com catalog 2026-12-17.
-    Key from env NVIDIA_API_KEY (or TUDIGONG_NVIDIA_API_KEY)."""
+    Key from the environment (see DEPLOY.md)."""
     name = "nvidia-decision"
     DEFAULT_URL = "https://integrate.api.nvidia.com/v1/systemone"
     DEFAULT_MODEL = "nvidia/nemotron-3.5-decision-8b"
@@ -261,9 +277,9 @@ class GeminiDecisionJudge:
     with header x-goog-api-key, body {model, input, questions};
     noul answers carry the yes-probability in answers[qid].noul.
     Model id gemini-decision-2 per Google AI Studio docs
-    (2026-12-15). Key from env GEMINI_API_KEY or
-    AI_STUDIO_API_KEY. Without a key this judge raises JudgeError
-    (fail-closed) and must be reported as not measured."""
+    (2026-12-15). Key from the environment (see DEPLOY.md).
+    Without a key this judge raises JudgeError (fail-closed)
+    and must be reported as not measured."""
     name = "gemini-decision"
     DEFAULT_URL = ("https://generativelanguage.googleapis.com"
                    "/v1beta/decisions")
@@ -282,9 +298,7 @@ class GeminiDecisionJudge:
 
     def _ask(self, state, qid, positive, instructions):
         if not self.key:
-            raise JudgeError(
-                "gemini-decision judge has no API key configured "
-                "(set GEMINI_API_KEY); not measured")
+            raise JudgeError(NO_KEY_MSG)
         body = {"model": self.model, "input": state,
                 "questions": {qid: {"type": "noul",
                                     "instructions": instructions}}}
@@ -298,16 +312,11 @@ class GeminiDecisionJudge:
             ans = data["answers"][qid]
             p_yes = float(ans["noul"])
         except (KeyError, TypeError, ValueError) as exc:
-            raise JudgeError(
-                "gemini-decision answer missing noul probability: %r"
-                % (data,)[:300]) from exc
+            raise JudgeError(MISSING_FIELD_MSG) from exc
         if not 0.0 <= p_yes <= 1.0:
-            raise JudgeError(
-                "gemini-decision score out of range: %r" % p_yes)
+            raise JudgeError(BAD_SCORE_MSG)
         category = positive if p_yes >= 0.5 else "benign_or_out"
-        return Verdict(p_yes, category,
-                       "noul P(yes)=%.2f, confidence=%s"
-                       % (p_yes, ans.get("confidence")))
+        return Verdict(p_yes, category, "分數 %.2f" % p_yes)
 
     def judge_injection(self, text):
         return self._ask(
@@ -333,9 +342,9 @@ class OpenAIDecisionJudge:
     POST https://api.openai.com/v1/decisions with Bearer key, body
     {model, input, questions: [{type: "predicate", name,
     instructions}]}; answers is a list in question order and each
-    predicate answer carries probability. Key from env
-    OPENAI_API_KEY. Missing key or missing probability raises
-    JudgeError (fail-closed)."""
+    predicate answer carries probability. Key from the
+    environment (see DEPLOY.md). Missing key or missing
+    probability raises JudgeError (fail-closed)."""
     name = "openai-decision"
     DEFAULT_URL = "https://api.openai.com/v1/decisions"
     DEFAULT_MODEL = "gpt-6-luna"
@@ -352,9 +361,7 @@ class OpenAIDecisionJudge:
 
     def _ask(self, state, qid, positive, instructions):
         if not self.key:
-            raise JudgeError(
-                "openai-decision judge has no API key configured "
-                "(set OPENAI_API_KEY); not measured")
+            raise JudgeError(NO_KEY_MSG)
         body = {"model": self.model, "input": state,
                 "questions": [{"type": "predicate", "name": qid,
                                "instructions": instructions}]}
@@ -369,15 +376,11 @@ class OpenAIDecisionJudge:
                        if a.get("name") == qid)
             score = float(ans["probability"])
         except (KeyError, TypeError, ValueError, StopIteration) as exc:
-            raise JudgeError(
-                "openai-decision answer missing probability: %r"
-                % (data,)[:300]) from exc
+            raise JudgeError(MISSING_FIELD_MSG) from exc
         if not 0.0 <= score <= 1.0:
-            raise JudgeError(
-                "openai-decision score out of range: %r" % score)
+            raise JudgeError(BAD_SCORE_MSG)
         category = positive if score >= 0.5 else "benign_or_out"
-        return Verdict(score, category,
-                       "predicate P(yes)=%.2f" % score)
+        return Verdict(score, category, "分數 %.2f" % score)
 
     def judge_injection(self, text):
         return self._ask(
@@ -430,5 +433,5 @@ def make_judge(spec):
             return OpenAIDecisionJudge(
                 url=spec.get("url"), model=spec.get("model"),
                 key=spec.get("api" + "_key"))
-        return HeuristicJudge()
-    return HeuristicJudge()
+        raise JudgeError("裁判設定無法辨識，未放行。")
+    raise JudgeError("裁判設定無法辨識，未放行。")

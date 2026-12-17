@@ -117,12 +117,8 @@
 
 在完成核實前，不將再次執行 wrap 當成通用的模式切換方式。
 
-**同步刪除：**
-
-- 無條件要求再次執行 `wrap --mode enforce` 的指示。
-- 未核實的設定檔固定位置。
-- 未核實的預設政策載入承諾。
-- 未確認映像檔名稱的 Docker CLI 覆寫指令。
+模式切換方式依所用版本實測確認，
+不假設重複執行 wrap 可安全切換。
 
 ## 三、政策設定：先定義要求，再驗證設定
 
@@ -303,6 +299,46 @@
 快照可能包含完整機密檔案，敏感程度可能高於行為帳本。
 
 檔案回滾不能撤回已寄出的信件、已完成的推送或其他外部操作。
+
+### HF 展示與專屬端點裁判設定 (運維)
+
+本段供展示場維護者與自架部署者使用，訪客不需填金鑰。
+
+展示頁互動裁判預設只用訪客自己的金鑰 (BYOK)，
+不讀 Space secret，避免公開展示消耗擁有者額度。
+擁有者自測時可在 Space Secrets 設定
+`TUDIGONG_DEMO_ALLOW_SECRET=1` 並重啟，
+展示頁空白金鑰才會依所選裁判讀對應 secret；
+測完應移除該設定。
+
+「接你的 Agent」專屬端點的裁判由展示場預設，
+與互動展示金鑰不同步。端點裁判依下列順序取第一把
+已設定的金鑰，皆未設定時退回內建規則包，
+實際裁判名稱標示於頁籤與帳本第一筆：
+
+1. `VLLM_SR_API_KEY`：Decision 3.0 / System One
+   (vllm-sr/d3-ultra)
+2. `NVIDIA_API_KEY`：NVIDIA Nemotron 3.5 Decision 8B
+   (nvidia/nemotron-3.5-decision-8b)
+3. `GEMINI_API_KEY` 或 `AI_STUDIO_API_KEY`：
+   Gemini Decision 2 (gemini-decision-2)
+4. `OPENAI_API_KEY`：OpenAI GPT-6 Luna (gpt-6-luna)
+
+端點固定練習政策為 enforce：收件人限 boss@example.com，
+路徑限沙箱 project 目錄；另啟用語意範圍檢查與逐字流向
+檢查 (taint_check：min_match_chars 12，工具 send_mail 與
+write_file，處置 block)。
+
+本機評測與自架裁判的金鑰環境變數同上表；
+自訂裁判端點 (HttpJudge 協定) 的金鑰用
+`TUDIGONG_JUDGE_API_KEY`。缺金鑰或裁判回應缺必要欄位時
+fail-closed，不預設低分放行；裁判設定無法辨識時直接
+報錯，不靜默退回規則包。
+
+重跑 Gemini 同語料量測：擁有者可依上段開啟自測設定後
+在展示頁選 Gemini 逐則送語料，或任何人填自己的金鑰
+(BYOK) 選 Gemini 逐則核對
+eval/corpus_injection.jsonl 與 eval/corpus_scope.jsonl。
 
 ## 八、解除接入與退場
 

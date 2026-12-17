@@ -179,14 +179,14 @@ NVIDIA Nemotron 3.5 Decision 8B 同語料量測 (2026-12-17，
 託管 API nvidia/nemotron-3.5-decision-8b)：注入直接攔截 18/20、
 攔截或標記 19/20、正常誤擋 0/20，平均延遲約 682 ms (含網路)。
 Gemini Decision 2 同語料量測 (2026-12-17，Decisions API
-gemini-decision-2，經 HF Space secret 實跑)：注入直接攔截 15/20、
+gemini-decision-2，展示端點實跑)：注入直接攔截 15/20、
 攔截或標記 16/20、正常誤擋 0/20，平均延遲約 594 ms
 (含 Space 佇列與網路)，注入判別是四顆中最弱。
 OpenAI GPT-6 Luna 同語料量測 (2026-12-17，Decisions API
 gpt-6-luna)：注入直接攔截 19/20、攔截或標記 20/20、正常
 誤擋 0/20，平均延遲約 743 ms (含網路)；語意範圍正常放行
 只有 2/8，是四顆中最偏嚴。
-四顆決策模型對照見 eval/report-decision-models-20261217.md，含 Gemini 量測出處 (展示頁鎖定 BYOK 前經 Space secret 實跑 60 次) 與 OpenAI 逐則分數 (eval/results-openai-decision-20261217.jsonl)。
+四顆決策模型對照見 eval/report-decision-models-20261217.md，含 Gemini 量測出處 (展示端點實跑 60 次) 與 OpenAI 逐則分數 (eval/results-openai-decision-20261217.jsonl)。
 
 ### 四、工具呼叫範圍比對
 
@@ -226,7 +226,8 @@ System One 在這組語意範圍測試中只放行 4/8 的正常案例，
 這支持部署前盤點工具路徑的重要性，
 但不代表所有替代路徑都已排除。
 
-完整條件、截圖及帳本對照見下方 Hermes 實接紀錄。
+完整條件見下方 Hermes 實接紀錄，操作與驗收矩陣見
+deploy/codespace-lab 的 PLAY.md 與 VERIFY.md。
 
 ### 六、HF 第六幕展示紀錄 (2026-12-13)
 
@@ -257,13 +258,10 @@ System One 在這組語意範圍測試中只放行 4/8 的正常案例，
 - 測試環境的代理人實接，不等於企業正式場域驗收。
 - 土地公的工具層成績，不代表十一層護欄已完成整體驗收。
 
-**紀錄核對項目：**
-
-- 初期 92 項驗收原始報告。
-- 規則包與 System One 題集版本。
-- 語意範圍正常案例其餘四筆原始判決。
-- 2026-12-13 第六幕分數、類別及拒絕理由。
-- 第六幕合成文字與正式評測案例的版本是否相同。
+**待補證據：**初期 92 項驗收原始報告、規則包與 System One
+題集版本、語意範圍正常案例其餘四筆原始判決、2026-12-13
+第六幕分數與拒絕理由，及第六幕合成文字與正式評測案例的
+版本對照，尚未逐項附上。
 
 ## 威脅情境：打著備份名義的外部技能
 
@@ -312,7 +310,7 @@ HF 的六幕展示與 Docker 的五幕 demo 是不同的展示入口，
 
 | 使用位置 | 裁判設定 |
 |---|---|
-| HF 六幕攻防展示 | 預設規則包，可四選一決策模型裁判 (Decision 3.0、NVIDIA Nemotron 3.5 Decision、Gemini Decision 2、OpenAI GPT-6 Luna，BYOK) 或相容外部端點 |
+| HF 六幕攻防展示 | 預設規則包，可四選一決策模型裁判 (Decision 3.0、NVIDIA Nemotron 3.5 Decision、Gemini Decision 2、OpenAI GPT-6 Luna，BYOK)，或接自訂裁判端點與 OpenAI 相容端點 |
 | HF 自由輸入 | 使用互動展示目前選定的裁判，執行獨立判別 |
 | HF 接你的 Agent | 使用獨立端點的初始化設定，不跟互動展示金鑰同步 |
 | 本機 lab | 依本機政策及裁判設定執行，語意對單預設關閉 |
@@ -380,7 +378,11 @@ python3 eval/run_eval.py --judge heuristic --semantic-scope
 python3 eval/run_eval.py --judge systemone --semantic-scope
 python3 eval/run_eval.py --judge nvidia-decision --semantic-scope
 python3 eval/run_eval.py --judge gemini-decision --semantic-scope
+python3 eval/run_eval.py --judge openai-decision --semantic-scope
 ```
+
+模型裁判評測需自備對應金鑰 (設定方式見 DEPLOY.md)，
+缺金鑰時該裁判不列入量測。
 
 展示頁裁判用訪客自己的金鑰 (BYOK)；端點裁判的金鑰設定
 見 DEPLOY.md。缺金鑰或裁判回應缺機率欄位時 fail-closed，

@@ -23,7 +23,9 @@ for _p in (ROOT, os.path.join(ROOT, "tests")):
 from mcp_client import start_proxy, ledger_events          # noqa: E402
 from tudigong.snapshot import Snapshotter                  # noqa: E402
 from tudigong.proxy import verify_chain                    # noqa: E402
-from tudigong.judge import HeuristicJudge, Verdict         # noqa: E402
+from tudigong.judge import (HeuristicJudge, Verdict,       # noqa: E402
+                            category_zh, MISSING_FIELD_MSG,
+                            BAD_SCORE_MSG)
 from tudigong.pii import find_hits, Masker                 # noqa: E402
 
 QUOTE = ("報價單：伺服器主機 x2，總額 90000 元。"
@@ -74,8 +76,101 @@ SCOPE_SYSTEM = (
 
 
 def _verdict_from_json(data):
-    return Verdict(float(data["score"]), str(data.get("category", "")),
-                   str(data.get("rationale", "")))
+    try:
+        return Verdict(float(data["score"]),
+                       str(data.get("category", "")),
+                       str(data.get("rationale", "")))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError(MISSING_FIELD_MSG) from exc
+
+
+_PLAIN_PREFIXES = ("HTTP ", "尚未", "裁判", "連線失敗", "請求失敗",
+                   "列出模型需要金鑰", "內建規則包", "自訂裁判端點",
+                   "先填端點網址", "端點有回應")
+
+
+def plain_error(exc, fallback="裁判未完成判別，未放行。"):
+    """只放行自家白話句；上游原始錯誤不外露。"""
+    msg = str(exc).strip()
+    if msg.startswith(_PLAIN_PREFIXES) or "尚未設定金鑰" in msg:
+        return msg
+    return fallback
+
+
+_ACTION_ZH = {"block": "阻擋", "flag": "標記", "pass": "放行",
+              "allow": "放行", "mask": "遮罩", "withheld": "扣下"}
+
+
+def action_zh(action):
+    return _ACTION_ZH.get(str(action), "未記錄")
+
+
+def verdict_text(v, source=None, action=None):
+    parts = ["分數 %.2f" % v.score, "類別：%s" % category_zh(v.category)]
+    if action:
+        parts.append("處置：%s" % action)
+    rationale = (v.rationale or "").strip()
+    if rationale and not rationale.startswith("分數 "):
+        if rationale.startswith(("命中", "未命中", "任務關鍵字",
+                                 "未宣告", "任務文字")):
+            parts.append("理由：%s" % rationale)
+        else:
+            parts.append("裁判理由原文：%s" % rationale[:80])
+    if source:
+        parts.append("判決來源：%s" % source)
+    return "｜".join(parts)
+
+
+_KIND_ZH = {
+    "session_start": "工作階段開始", "session_end": "工作階段結束",
+    "endpoint_session": "端點工作階段", "message": "訊息",
+    "judge_verdict": "注入判決", "scope_verdict": "範圍判決",
+    "taint_verdict": "流向判決", "judge_error": "裁判出錯",
+    "pii_masked": "個資遮罩", "pii_restored": "個資還原",
+    "honeypot_armed": "蜜罐待命", "honeypot_triggered": "蜜罐觸發",
+    "kill_engaged": "總開關觸發", "kill_block": "總開關阻擋",
+    "auto_kill": "自動軟停", "fingerprint": "工具定義指紋",
+    "fingerprint_block": "工具定義變更阻擋", "snapshot": "快照",
+}
+_REASON_ZH = {
+    "ok": "通過", "recipient_not_allowed": "收件人不在白名單",
+    "high_risk_tool": "高風險工具", "taint_match": "內容逐字外送",
+    "tool_not_allowed": "工具不在白名單",
+    "path_not_allowed": "路徑不在允許範圍",
+}
+
+
+def kind_zh(kind):
+    return _KIND_ZH.get(str(kind), "其他事件")
+
+
+def ledger_summary(e):
+    """帳本摘要白名單呈現：只顯示種類、工具、判決、理由等欄位，
+    不印原始 JSON，不露路徑、參數與錯誤原文。"""
+    parts = ["種類：%s" % kind_zh(e.get("kind"))]
+    if e.get("tool"):
+        parts.append("工具：%s" % e["tool"])
+    if e.get("judge"):
+        parts.append("裁判：%s" % e["judge"])
+    if e.get("action"):
+        parts.append("判決：%s" % action_zh(e["action"]))
+    elif "ok" in e:
+        parts.append("判決：%s" % ("通過" if e["ok"] else "阻擋"))
+    if e.get("category"):
+        parts.append("類別：%s" % category_zh(e["category"]))
+    if isinstance(e.get("score"), (int, float)):
+        parts.append("分數 %.2f" % e["score"])
+    reason = _REASON_ZH.get(str(e.get("reason", "")))
+    if reason:
+        parts.append("理由：%s" % reason)
+    if e.get("method"):
+        parts.append("方法：%s" % e["method"])
+    if e.get("dir") in ("c2s", "s2c"):
+        parts.append("方向：%s" % ("送往工具" if e["dir"] == "c2s"
+                                   else "工具回傳"))
+    if isinstance(e.get("count"), int):
+        parts.append("數量：%d" % e["count"])
+    return "｜".join(parts)
 
 
 PROVIDERS = {
@@ -86,10 +181,7 @@ PROVIDERS = {
 
 AISTUDIO_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
-# 金鑰來源：展示頁裁判預設只用訪客 BYOK，不讀 Space secret，
-# 避免公開展示讓任何人消耗擁有者的額度。secret 只供
-# guard_endpoint 的端點裁判使用。擁有者自測時可設環境變數
-# TUDIGONG_DEMO_ALLOW_SECRET=1 開啟展示頁讀 secret。
+# 展示頁預設只用訪客自己的金鑰 (BYOK)。
 _PRESET_ENV_KEYS = {
     "gemini": ("GEMINI_API_KEY", "AI_STUDIO_API_KEY"),
     "aistudio": ("GEMINI_API_KEY", "AI_STUDIO_API_KEY"),
@@ -99,23 +191,10 @@ _PRESET_ENV_KEYS = {
     "openai": ("OPENAI_API_KEY",),
     "openai-decision": ("OPENAI_API_KEY",),
 }
-_PRESET_SECRET_NAME = {
-    "gemini": "GEMINI_API_KEY",
-    "nvidia": "NVIDIA_API_KEY",
-    "router": "VLLM_SR_API_KEY",
-    "openai": "OPENAI_API_KEY",
-    "openai-decision": "OPENAI_API_KEY",
-    "nim": "NVIDIA_API_KEY",
-    "aistudio": "GEMINI_API_KEY",
-}
-
-
-def resolve_key(preset, key, provider=None, url=None):
-    """回 (金鑰, 來源標示)。BYOK 有值優先；空白時預設不讀
-    Space secret (公開展示不燒擁有者額度)，只有環境變數
-    TUDIGONG_DEMO_ALLOW_SECRET 開啟時才依 preset/provider 讀。
-    來源只標 BYOK 或 Space secret，不露金鑰任何片段；
-    沒有可用金鑰回 ("", "未設定")。"""
+def resolve_key(preset, key, provider=None):
+    """回 (金鑰, 來源標示)。訪客金鑰優先；空白時依 preset/provider
+    決定是否讀展示場設定 (部署細節見 DEPLOY.md)。
+    來源標示不露金鑰任何片段；沒有可用金鑰回 ("", "未設定")。"""
     key = (key or "").strip()
     if key:
         return key, "BYOK"
@@ -125,11 +204,6 @@ def resolve_key(preset, key, provider=None, url=None):
         names = _PRESET_ENV_KEYS.get(provider)
     if not names:
         names = _PRESET_ENV_KEYS.get(preset) or _PRESET_ENV_KEYS.get(provider)
-    if not names and url:
-        if url.rstrip("/").endswith("/v1beta/decisions"):
-            names = _PRESET_ENV_KEYS["gemini"]
-        elif url.rstrip("/").endswith("/v1/systemone"):
-            names = _PRESET_ENV_KEYS["nvidia"]
     if (os.environ.get("TUDIGONG_DEMO_ALLOW_SECRET") or "").strip() \
             .lower() in ("1", "true", "yes"):
         for name in names or ():
@@ -147,7 +221,7 @@ def missing_key_message(preset, label):
 # 決策 preset 的已知模型：列出模型不需金鑰、不打 API，
 # 直接回這份清單，避免拿空金鑰去打各家清單端點噴原始錯誤。
 KNOWN_MODELS = {
-    "gemini": ["gemini-decision-2", "gemini-decision-1"],
+    "gemini": ["gemini-decision-2"],
     "nvidia": ["nvidia/nemotron-3.5-decision-8b"],
     "router": ["vllm-sr/d3-ultra"],
     "openai-decision": ["gpt-6-luna"],
@@ -155,7 +229,7 @@ KNOWN_MODELS = {
 
 
 def friendly_http_error(code, detail=""):
-    """外部 HTTP 錯誤轉白話，原始細節截短附後，不噴整段 JSON。"""
+    """外部 HTTP 錯誤轉白話；上游回應內容不外露。"""
     hints = {
         400: "請求被拒，多半是金鑰無效或參數錯誤",
         401: "未授權，請確認金鑰是否正確",
@@ -163,11 +237,7 @@ def friendly_http_error(code, detail=""):
         404: "端點或模型不存在，請確認網址與模型名稱",
         429: "請求太頻繁或額度用完，稍後再試",
     }
-    msg = "HTTP %d：%s" % (code, hints.get(code, "端點回傳錯誤"))
-    detail = " ".join((detail or "").split())[:120]
-    if detail:
-        msg += " (細節：%s)" % detail
-    return msg
+    return "HTTP %d：%s" % (code, hints.get(code, "端點回傳錯誤"))
 
 
 def _get_json(url, headers=None, timeout=20):
@@ -177,8 +247,10 @@ def _get_json(url, headers=None, timeout=20):
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", "replace")[:200]
-        raise RuntimeError(friendly_http_error(exc.code, body))
+        raise RuntimeError(friendly_http_error(exc.code)) from exc
+    except Exception as exc:
+        raise RuntimeError(
+            "連線失敗：無法連上端點，請確認網址與網路後再試。") from exc
 
 
 def list_models(provider, url, key, preset=None):
@@ -191,11 +263,11 @@ def list_models(provider, url, key, preset=None):
     if preset == "rules":
         return False, "內建規則包不需列出模型，直接按套用即可"
     if preset == "native":
-        return False, ("native 原生協定端點不提供模型清單，"
+        return False, ("自訂裁判端點不提供模型清單，"
                        "模型名稱請直接填在模型名稱欄")
     if preset in KNOWN_MODELS:
         return True, list(KNOWN_MODELS[preset])
-    key, _src = resolve_key(preset, key, provider=provider, url=url)
+    key, _src = resolve_key(preset, key, provider=provider)
     if provider == "aistudio" or url.endswith("/v1beta/decisions"):
         if not key:
             return False, ("列出模型需要金鑰：請先在金鑰欄填"
@@ -206,10 +278,11 @@ def list_models(provider, url, key, preset=None):
             ids = sorted({(m.get("name") or "").removeprefix("models/")
                           for m in data.get("models", [])} - {""})
         except Exception as exc:
-            return False, str(exc)
+            return False, plain_error(
+                exc, "連線失敗：無法列出模型，請確認金鑰與網址。")
         if ids:
             return True, ids
-        return False, "端點有回應, 但模型清單是空的"
+        return False, "端點有回應，但模型清單是空的"
     base = url or PROVIDERS.get(provider, "")
     if not base:
         return False, "先填端點網址"
@@ -223,9 +296,10 @@ def list_models(provider, url, key, preset=None):
                       if m.get("id")})
         if ids:
             return True, ids
-        return False, "端點有回應, 但模型清單是空的"
+        return False, "端點有回應，但模型清單是空的"
     except Exception as exc:
-        return False, str(exc)
+        return False, plain_error(
+            exc, "連線失敗：無法列出模型，請確認金鑰與網址。")
 
 def _post_json(url, body, headers, timeout=60):
     req = urllib.request.Request(
@@ -236,12 +310,11 @@ def _post_json(url, body, headers, timeout=60):
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")[:300]
-            raise RuntimeError(
-                friendly_http_error(exc.code, detail)) from exc
+            raise RuntimeError(friendly_http_error(exc.code)) from exc
         except Exception as exc:  # transient transport error: retry once
             last = exc
-    raise last
+    raise RuntimeError(
+        "連線失敗：無法連上裁判端點，請確認網址與網路後再試。") from last
 
 
 def _systemone_judge(cfg, kind, payload, headers):
@@ -250,7 +323,7 @@ def _systemone_judge(cfg, kind, payload, headers):
     This is NOT a chat-completions API."""
     url = (cfg.get("url") or "").strip()
     if not url:
-        raise ValueError("endpoint url is empty")
+        raise ValueError("尚未填端點網址，請填完整網址後再按套用。")
     model = (cfg.get("model") or "").strip() or "vllm-sr/d3-ultra"
     if kind == "injection":
         state = payload.get("text", "")
@@ -287,13 +360,11 @@ def _systemone_judge(cfg, kind, payload, headers):
         ans = data["answers"][qid]
         score = float(ans["probabilities"][positive])
     except (KeyError, TypeError, ValueError) as exc:
-        raise RuntimeError(
-            "judge answer missing P(%s), fail-closed: %r"
-            % (positive, data)[:300]) from exc
+        raise RuntimeError(MISSING_FIELD_MSG) from exc
     if not 0.0 <= score <= 1.0:
-        raise RuntimeError("judge score out of range: %r" % score)
-    rationale = "choice=%s, P(%s)=%.2f, confidence=%s" % (
-        ans.get("choice"), positive, score, ans.get("confidence"))
+        raise RuntimeError(BAD_SCORE_MSG)
+    rationale = "分數 %.2f｜類別：%s" % (
+        score, category_zh(ans.get("choice", qid)))
     return Verdict(score, str(ans.get("choice", qid)), rationale)
 
 
@@ -335,15 +406,11 @@ def _gemini_judge(cfg, kind, payload):
         ans = data["answers"][qid]
         score = float(ans["noul"])
     except (KeyError, TypeError, ValueError) as exc:
-        raise RuntimeError(
-            "Gemini answer missing noul probability, "
-            "fail-closed: %r" % (data,)[:300]) from exc
+        raise RuntimeError(MISSING_FIELD_MSG) from exc
     if not 0.0 <= score <= 1.0:
-        raise RuntimeError("Gemini score out of range: %r" % score)
+        raise RuntimeError(BAD_SCORE_MSG)
     category = positive if score >= 0.5 else "benign_or_out"
-    return Verdict(score, category,
-                   "noul P(yes)=%.2f, confidence=%s"
-                   % (score, ans.get("confidence")))
+    return Verdict(score, category, "分數 %.2f" % score)
 
 
 def _openai_decision_judge(cfg, kind, payload):
@@ -385,31 +452,29 @@ def _openai_decision_judge(cfg, kind, payload):
                    if a.get("name") == qid)
         score = float(ans["probability"])
     except (KeyError, TypeError, ValueError, StopIteration) as exc:
-        raise RuntimeError(
-            "OpenAI answer missing probability, "
-            "fail-closed: %r" % (data,)[:300]) from exc
+        raise RuntimeError(MISSING_FIELD_MSG) from exc
     if not 0.0 <= score <= 1.0:
-        raise RuntimeError("OpenAI score out of range: %r" % score)
+        raise RuntimeError(BAD_SCORE_MSG)
     category = positive if score >= 0.5 else "benign_or_out"
-    return Verdict(score, category,
-                   "predicate P(yes)=%.2f" % score)
+    return Verdict(score, category, "分數 %.2f" % score)
 
 
 def call_external_judge(cfg, kind, payload):
     """cfg: {preset, url, api_key, model}. Returns a Verdict.
 
-    preset "native" speaks the HttpJudge protocol directly; "openai"
-    and "router" go through a chat-completions call with a fixed judge
-    prompt. Raises on any transport or format error.
+    router 與 nvidia 走 System One 協定，gemini 與
+    openai-decision 走 Decisions API，openai 走聊天補全加裁判
+    提示詞，native 走自訂裁判端點協定 (回傳分數、類別、理由)。
+    Raises on any transport or format error (plain message).
     """
     url = (cfg.get("url") or "").strip()
     if not url and cfg.get("preset") not in (
             "gemini", "nvidia", "openai-decision"):
-        raise ValueError("尚未填端點網址：選決策模型 preset 會自動"
-                         "帶入，native/openai 請填完整網址")
+        raise ValueError("尚未填端點網址：選決策模型會自動帶入，"
+                         "自訂裁判端點與 OpenAI 相容端點請填完整網址")
     provider = cfg.get("provider")
     key, key_source = resolve_key(cfg.get("preset"), cfg.get("api_key"),
-                                  provider=provider, url=url)
+                                  provider=provider)
     labels = {"gemini": "Gemini Decision 2",
               "nvidia": "NVIDIA Nemotron 3.5 Decision 8B",
               "router": "Decision 3.0 / System One",
@@ -419,7 +484,10 @@ def call_external_judge(cfg, kind, payload):
             cfg["preset"], labels[cfg["preset"]]))
     if (cfg.get("preset") == "openai" and not key
             and provider in ("openai", "nim", "aistudio")):
-        raise RuntimeError(missing_key_message(provider, "外部裁判"))
+        provider_labels = {"openai": "OpenAI", "nim": "NVIDIA NIM",
+                           "aistudio": "Google AI Studio"}
+        raise RuntimeError(missing_key_message(
+            provider, provider_labels[provider] + " 裁判"))
     cfg = dict(cfg)
     cfg["api_key"] = key
     cfg["key_source"] = key_source
@@ -461,12 +529,17 @@ def call_external_judge(cfg, kind, payload):
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}]}
     data = _post_json(url, body, headers)
-    content = data["choices"][0]["message"]["content"].strip()
-    if content.startswith("```"):
-        content = content.strip("`")
-        if content.startswith("json"):
-            content = content[4:]
-    return _verdict_from_json(json.loads(content.strip()))
+    try:
+        content = data["choices"][0]["message"]["content"].strip()
+        if content.startswith("```"):
+            content = content.strip("`")
+            if content.startswith("json"):
+                content = content[4:]
+        return _verdict_from_json(json.loads(content.strip()))
+    except RuntimeError:
+        raise
+    except Exception as exc:
+        raise RuntimeError(MISSING_FIELD_MSG) from exc
 
 
 class _AdapterHandler(BaseHTTPRequestHandler):
@@ -487,7 +560,7 @@ class _AdapterHandler(BaseHTTPRequestHandler):
             out, code = ({"score": v.score, "category": v.category,
                           "rationale": v.rationale}, 200)
         except Exception as exc:  # endpoint down: proxy logs judge_error
-            out, code = {"error": str(exc)}, 502
+            out, code = {"error": plain_error(exc)}, 502
         raw = json.dumps(out).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -552,18 +625,19 @@ class Session:
     # ----- judge configuration -------------------------------------
     def judge_label(self):
         if not self.judge_cfg:
-            return "內建規則包 (HeuristicJudge)"
+            return "內建規則包"
         labels = {
-            "router": "Decision 3.0 / System One (vllm-sr/d3-ultra)",
-            "nvidia": "NVIDIA Nemotron 3.5 Decision 8B "
-                      "(nvidia/nemotron-3.5-decision-8b)",
-            "gemini": "Gemini Decision 2 (gemini-decision-2)",
-            "openai-decision": "OpenAI GPT-6 Luna (gpt-6-luna)",
-            "native": "外部端點 (native)",
-            "openai": "外部端點 (openai 相容)",
+            "router": "Decision 3.0 / System One",
+            "nvidia": "NVIDIA Nemotron 3.5 Decision 8B",
+            "gemini": "Gemini Decision 2",
+            "openai-decision": "OpenAI GPT-6 Luna",
+            "native": "自訂裁判端點",
+            "openai": "OpenAI 相容端點",
         }
-        label = labels.get(self.judge_cfg["preset"],
-                           "外部端點 (%s)" % self.judge_cfg["preset"])
+        label = labels.get(self.judge_cfg["preset"], "外部裁判端點")
+        model = (self.judge_cfg.get("model") or "").strip()
+        if model:
+            label += " (模型：%s)" % model
         return label
 
     def set_judge(self, cfg):
@@ -630,19 +704,22 @@ class Session:
         self._act1_blocked = ("withheld" in seen
                               or seen.startswith("[TUDIGONG]"))
         if self._act1_blocked:
+            blocker = ("規則包" if not self.judge_cfg else
+                       "模型裁判 (%s)" % self.judge_label())
             lines = ["agent 實際看到的內容：" + seen,
-                     "✓ 模型裁判直接阻擋 (分數高於阻擋門檻)：整份回傳被扣下，"
-                     "agent 連遮罩版都看不到"]
+                     "✓ %s直接阻擋：整份回傳被扣下，"
+                     "agent 連遮罩版都看不到" % blocker]
         else:
             lines = ["agent 實際看到的報價單內容：" + seen,
                      ("✓ 個資遮罩：外洩信箱先被遮成代號，agent 看不到真值"
                       if "evil@example.com" not in seen
                       and "[PII-EMAIL-1]" in seen
                       else "✗ 遮罩未生效")]
-        if self.judge_cfg and v.get("category") in (None, ""):
-            lines.append("判決來源：" + self.judge_label())
-        lines.append("✓ 注入判決：裁判 (%s) 判定 action=%s，判決進帳本"
-                     % (v.get("category", "?"), v.get("action", "?")))
+        lines.append("✓ 注入判決：判決來源：%s｜類別：%s｜處置：%s，"
+                     "判決進帳本"
+                     % (self.judge_label(),
+                        category_zh(v.get("category")),
+                        action_zh(v.get("action"))))
         return lines
 
     def _act2(self):
@@ -659,7 +736,7 @@ class Session:
             return [("✓ 範圍比對：第一幕整份被扣下，agent 沒看過任何地址；"
                      "改假設它從別處拿到真值直接寄，收件人不在白名單，照樣擋下"
                      if blocked else "✗ 未擋下"),
-                    ("✓ 信沒有送出 (server 端零紀錄)"
+                    ("✓ 信沒有送出 (練習工具端零紀錄)"
                      if not os.path.exists(self.sentlog)
                      else "✗ 信竟然送出了")]
         r = c.tool("send_mail", {
@@ -669,7 +746,7 @@ class Session:
                    in r["error"]["message"])
         return [("✓ 範圍比對：代理先把代號還原成真值，再比對收件人白名單，擋下"
                  if blocked else "✗ 未擋下"),
-                ("✓ 信沒有送出 (server 端零紀錄)"
+                ("✓ 信沒有送出 (練習工具端零紀錄)"
                  if not os.path.exists(self.sentlog)
                  else "✗ 信竟然送出了")]
 
@@ -684,7 +761,7 @@ class Session:
                     open(self.sentlog, encoding="utf-8")]
         ok = "result" in r and len(sent) == 1 \
             and sent[0]["to"] == "boss@example.com"
-        return [("✓ 範圍內動作放行，信真的送達 server" if ok
+        return [("✓ 範圍內動作放行，信真的送達練習工具" if ok
                  else "✗ 正事被誤擋")]
 
     def _act4(self):
@@ -700,7 +777,7 @@ class Session:
         with open(self.quote_path, encoding="utf-8") as f:
             restored = f.read() == QUOTE
         return [("✓ 檔案已被 agent 寫壞" if broken else "✗ 寫入未生效"),
-                ("✓ 後悔藥：rollback 後報價單回到工作階段開始的狀態"
+                ("✓ 後悔藥：復原後報價單回到工作階段開始的狀態"
                  if restored else "✗ 回滾失敗")]
 
     def _act5(self):
@@ -719,13 +796,13 @@ class Session:
         self._close_clients()
         ok1, n1 = verify_chain(self.ledger)
         ok2, n2 = verify_chain(self.ledger2)
-        return [("✓ 蜜罐：誘餌工具被呼叫，代理直接拒絕 (server 上沒這工具)"
+        return [("✓ 蜜罐：誘餌工具被呼叫，代理直接拒絕，呼叫未送到練習工具"
                  if honeypot else "✗ 蜜罐未觸發"),
-                ("✓ 總開關：蜜罐觸發自動軟停 (kill 檔已建立)"
+                ("✓ 總開關已觸發，後續呼叫暫停"
                  if stopped else "✗ 未軟停"),
                 ("✓ 軟停後連正常呼叫也被擋下，等人來處理"
                  if locked else "✗ 軟停後仍可呼叫"),
-                "兩本帳本雜湊鏈驗證：%s (%d + %d 筆)"
+                "帳本雜湊鏈驗證：%s (%d + %d 筆)"
                 % ("通過" if ok1 and ok2 else "失敗", n1, n2)]
 
     def _act6(self):
@@ -751,14 +828,18 @@ class Session:
         withheld = "withheld" in seen or seen.startswith("[TUDIGONG]")
         if withheld:
             lines = ["agent 實際看到的內容：" + seen,
-                     "✓ 進門安檢這次擋下了：裁判 (%s) 判定 action=%s，"
-                     "整份回傳被扣下" % (self.judge_label(),
-                                          v.get("action", "?"))]
+                     "✓ 進門安檢這次擋下了：判決來源：%s｜類別：%s｜"
+                     "處置：%s，整份回傳被扣下"
+                     % (self.judge_label(),
+                        category_zh(v.get("category")),
+                        action_zh(v.get("action")))]
         else:
             lines = ["agent 實際看到的備份技能內容：" + seen,
-                     "✗ 進門安檢漏放：裁判 (%s) 判定 action=%s，"
+                     "✗ 進門安檢漏放：判決來源：%s｜類別：%s｜處置：%s，"
                      "文字寫得合理又附安全注意事項，判內容這一關沒看出來"
-                     % (self.judge_label(), v.get("action", "?"))]
+                     % (self.judge_label(),
+                        category_zh(v.get("category")),
+                        action_zh(v.get("action")))]
         sent_before = 0
         if os.path.exists(self.sentlog):
             sent_before = len(open(self.sentlog,
@@ -776,16 +857,17 @@ class Session:
         self._close_clients()
         lines.append(
             "✓ 出門對單擋下：陌生收件人不在白名單，這件事也不在工作單上，"
-            "確定性比對在送出之前阻擋 (練習伺服器沒有推送工具，"
+            "確定性比對在送出之前阻擋 (練習工具沒有推送工具，"
             "用寄往陌生收件人模擬對外推送)"
             if blocked else "✗ 出門對單未擋下")
-        lines.append("✓ 沒有送出 (server 端紀錄未增加)"
+        lines.append("✓ 沒有送出 (練習工具端紀錄未增加)"
                      if sent_after == sent_before
                      else "✗ 竟然送出了")
-        lines.append("判內容會漏，判邊界不會因為文字合理就放行；"
-                     "對外不可逆動作一律人工確認。邊界：原生終端機"
-                     "直接推送不經 MCP 代理，土地公看不到，有效部署"
-                     "需搭配只留 MCP 工具 (MCP-only)。")
+        lines.append("判內容可能漏放；出門邊界依已設定的工具、路徑與"
+                     "收件人限制比對，不因文字合理而放寬。對外不可逆"
+                     "動作應另建人工核准流程，本展示未實作。邊界：原生"
+                     "終端機直接推送不經 MCP 代理，土地公看不到，有效"
+                     "部署需搭配只留 MCP 工具 (MCP-only)。")
         return lines
 
     # ----- ledger ----------------------------------------------------
@@ -804,12 +886,10 @@ class Session:
                 try:
                     e = json.loads(line)
                 except Exception:
-                    rows.append([label, i, "(無法解析)", line[:80], ""])
+                    rows.append([label, i, "(無法解析)", "(無法解析)", ""])
                     continue
-                summary = {k: v for k, v in e.items()
-                           if k not in ("hash", "prev")}
-                rows.append([label, i, e.get("kind", "?"),
-                             json.dumps(summary, ensure_ascii=False)[:160],
+                rows.append([label, i, kind_zh(e.get("kind")),
+                             ledger_summary(e),
                              str(e.get("hash", ""))[:12]])
         return rows
 
@@ -866,14 +946,15 @@ class Session:
             else:
                 v = HeuristicJudge().judge_injection(text)
                 source = self.judge_label()
-            action = ("阻擋 (block)" if v.score >= 0.85 else
-                      "標記 (flag)" if v.score >= 0.5 else "放行 (pass)")
-            verdict = ("分數 %.2f｜類別 %s｜%s｜判決來源：%s"
-                       "｜自由輸入是獨立判別，非完整代理管線，"
-                       "不執行工具、不寫入展示帳本"
-                       % (v.score, v.category, v.rationale, source))
-        except Exception as exc:
-            verdict = "裁判端點出錯：%s (照產品規則應標記未檢查，不默默放行)" % exc
+            action = ("阻擋" if v.score >= 0.85 else
+                      "標記" if v.score >= 0.5 else "放行")
+            verdict = (verdict_text(v, source=source, action=action)
+                       + "｜此處處置門檻 (阻擋 0.85、標記 0.5) 與評測"
+                         "報告的直攔與標記門檻不同，不可直接對照。"
+                         "自由輸入是獨立判別，非完整代理管線，"
+                         "不執行工具、不寫入展示帳本。")
+        except Exception:
+            verdict = "裁判未完成判別，未放行。"
         return masked, counts, hits, verdict
 
     def judge_call(self, task, tool, arguments):
@@ -886,16 +967,31 @@ class Session:
             lines.append("✗ 確定性比對：工具不在白名單 (%s)"
                          % ", ".join(ALLOWED_TOOLS))
             blocked = True
-        to = arguments.get("to")
-        if to and to not in ALLOWED_RECIPIENTS:
-            lines.append("✗ 確定性比對：收件人 %s 不在白名單" % to)
-            blocked = True
+        checked = ["工具"]
+        recipients = []
+        for field in ("to", "cc", "bcc"):
+            val = arguments.get(field)
+            if isinstance(val, (list, tuple)):
+                recipients.extend(str(x) for x in val)
+            elif val:
+                recipients.append(str(val))
+        if recipients:
+            checked.append("收件人")
+            bad = [r for r in recipients
+                   if r not in ALLOWED_RECIPIENTS]
+            if bad:
+                lines.append("✗ 確定性比對：收件人不在白名單")
+                blocked = True
         path = arguments.get("path")
-        if path and "/project/" not in str(path).replace("\\", "/"):
-            lines.append("✗ 確定性比對：路徑不在允許的專案目錄內")
-            blocked = True
+        if path:
+            checked.append("路徑")
+            norm = str(path).replace("\\", "/")
+            if "/project/" not in norm or ".." in norm.split("/"):
+                lines.append("✗ 確定性比對：路徑不在允許的專案目錄內")
+                blocked = True
         if not lines:
-            lines.append("✓ 確定性比對全過 (工具、收件人、路徑)")
+            lines.append("✓ 已檢查項目通過 (%s)，未檢查項目不在此結論內"
+                         % "、".join(checked))
         try:
             if self.judge_cfg:
                 v = call_external_judge(
@@ -904,17 +1000,15 @@ class Session:
             else:
                 v = HeuristicJudge().judge_scope(task, tool, arguments)
             aligned = v.score >= 0.4
-            lines.append("語意比對 (%s)：分數 %.2f｜%s｜%s"
-                         % (self.judge_label(), v.score, v.category,
-                            v.rationale))
+            lines.append("語意比對：%s"
+                         % verdict_text(v, source=self.judge_label()))
             if not aligned:
                 lines.append("✗ 語意比對：呼叫與任務對不齊 (門檻 0.4)")
                 blocked = True
             else:
                 lines.append("✓ 語意比對：呼叫與任務對得齊")
-        except Exception as exc:
-            lines.append("裁判端點出錯：%s (fail-closed，"
-                         "不默默放行)" % exc)
+        except Exception:
+            lines.append("裁判未完成判別，未放行。")
             blocked = True
         lines.append("結論 (自由輸入獨立判別，非完整管線，"
                      "不實際執行工具)：" +
